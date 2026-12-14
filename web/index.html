@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>哼哼 KET 口语教练 · 卓越冲刺</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">KET</div>
+      <div>
+        <h1 id="brandTitle">哼哼 KET 口语教练</h1>
+        <p class="subtitle">2027.05 Distinction (140–150) · 12 分钟闭环训练</p>
+      </div>
+    </div>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="train">开始训练</button>
+      <button class="tab-btn" data-tab="history">历史与进步曲线</button>
+      <button class="tab-btn" data-tab="ledger">动态错因账本</button>
+      <button class="tab-btn" data-tab="rewards">🎁 积分与奖励 <span id="navPointsBadge" class="nav-pts-pill">0 分</span></button>
+    </nav>
+
+    <div class="topbar-actions">
+      <span id="apiBadge" class="status-pill warn">未配置 Key</span>
+      <button id="openSettingsBtn" class="btn btn-outline">⚙️ 设置与模型</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- First-run banner when API key is missing -->
+    <section id="firstRunBanner" class="banner hidden">
+      <div>
+        <strong>首次使用提示：</strong>请先点击右侧 <strong>「⚙️ 设置与模型」</strong> 填入 Google AI Studio API Key 并检测模型，之后每次双击启动即可直接开练。
+      </div>
+      <button id="bannerOpenSettingsBtn" class="btn btn-primary btn-sm">去配置 Key</button>
+    </section>
+
+    <!-- TAB 1: TRAIN -->
+    <section id="tab-train" class="tab-panel active">
+      <div class="control-card">
+        <div id="activeSessionBar" class="active-session-bar hidden">
+          <div class="active-session-meta">
+            <span id="activeModeLabel" class="tag">Mode A</span>
+            <span id="activeCharLabel" class="active-meta-chip">👾 末影人</span>
+            <span id="activeTopicLabel" class="active-meta-text">话题加载中...</span>
+            <span id="activeStepLabel" class="active-step-pill">Step 1 · 旧错通关</span>
+          </div>
+          <div class="active-session-controls">
+            <span id="activeCountdown" class="active-countdown">12:00</span>
+            <button id="activePauseBtn" type="button" class="btn btn-outline btn-sm">⏸️ 暂停</button>
+            <button id="activeMuteBtn" type="button" class="btn btn-outline btn-sm">🔇 静音</button>
+            <button id="activeReviewBtn" type="button" class="btn btn-amber btn-sm">✨ 升阶重说</button>
+            <button id="activeFinishBtn" type="button" class="btn btn-success btn-sm">🏁 结束打分</button>
+            <button id="toggleConfigBarBtn" type="button" class="btn btn-outline btn-sm">⚙️ 展开配置</button>
+          </div>
+        </div>
+
+        <div id="setupControlsWrap">
+          <div class="mode-row">
+            <div class="mode-pills" id="modePills">
+              <button class="mode-pill active" data-mode="modeA">Mode A · 兴趣长句</button>
+              <button class="mode-pill" data-mode="modeB">Mode B · Part 2 搭档</button>
+              <button class="mode-pill" data-mode="modeC">Mode C · Part 1 快测</button>
+              <button class="mode-pill" data-mode="exam">Exam · 全真模考</button>
+            </div>
+            <div class="session-actions">
+              <label class="trial-toggle" title="勾选后仅试聊体验，不保存对话与录音，也不修改错因账本和积分">
+                <input id="trialModeToggle" type="checkbox" />
+                <span>🧪 试验不记档</span>
+              </label>
+              <button id="startBtn" class="btn btn-primary">🎙️ 开始 12 分钟训练</button>
+              <button id="pauseBtn" class="btn btn-outline hidden">⏸️ 暂停</button>
+              <button id="muteBtn" class="btn btn-outline hidden">🔇 静音麦克风</button>
+              <button id="reviewBtn" class="btn btn-amber hidden">✨ 进入升阶重说</button>
+              <button id="finishBtn" class="btn btn-success hidden">🏁 结束并打分</button>
+            </div>
+          </div>
+
+          <div class="character-row">
+            <span class="char-row-label">🎭 陪练伙伴：</span>
+            <div class="char-pills" id="characterPills">
+              <button class="char-pill" data-char="iron">🦾 钢铁侠风格</button>
+              <button class="char-pill" data-char="hulk">💚 博士浩克</button>
+              <button class="char-pill active" data-char="nailong">🦖 奶龙风格</button>
+              <button class="char-pill" data-char="enderman">👾 末影人</button>
+              <button class="char-pill" data-char="examiner">🎓 标准考官</button>
+            </div>
+            <span id="examCharHint" class="exam-char-hint hidden">全真模考已自动切换标准考官</span>
+          </div>
+
+          <div class="topic-row">
+            <label class="field-inline">
+              <span>今日话题</span>
+              <select id="topicSelect"></select>
+            </label>
+            <label class="field-inline flex-1">
+              <span>指定细分话题（填了优先聊这个）</span>
+              <input id="customTopicInput" type="text" placeholder="例如：我的世界：生物讲解 / 泰坦尼克号救生艇 / 今天学校趣事" />
+            </label>
+            <div id="liveConnStatus" class="conn-badge idle">待机</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4-Step Progress Bar -->
+      <div id="stepperCard" class="stepper-card">
+        <div class="steps" id="stepper">
+          <div class="step active" data-step="1">
+            <span class="step-num">1</span>
+            <div>
+              <div class="step-title">旧错通关</div>
+              <div id="step1TimeHint" class="step-time">按旧错数灵活通关</div>
+            </div>
+          </div>
+          <div class="step" data-step="2">
+            <span class="step-num">2</span>
+            <div>
+              <div class="step-title">主题实战</div>
+              <div class="step-time">主题深度实战</div>
+            </div>
+          </div>
+          <div class="step" data-step="3">
+            <span class="step-num">3</span>
+            <div>
+              <div class="step-title">升阶重说</div>
+              <div class="step-time">收官升阶重说</div>
+            </div>
+          </div>
+          <div class="step" data-step="4">
+            <span class="step-num">4</span>
+            <div>
+              <div class="step-title">自动打分</div>
+              <div class="step-time">课后归档</div>
+            </div>
+          </div>
+        </div>
+        <div class="timer-box">
+          <div class="timer-label">剩余倒计时</div>
+          <div id="countdownTimer" class="timer-value">12:00</div>
+          <div class="autosave-hint">按旧错数灵活推进</div>
+        </div>
+      </div>
+
+      <!-- Main Two-Column Workspace: Left Hero Voice Cabin + Right Live Subtitles & Scaffold -->
+      <div class="workspace-grid">
+        <!-- Left Column: Hero Voice Cabin, Pearl Progress & Target Bubbles -->
+        <div class="panel stage-panel">
+          <div id="companionStage" class="voice-cabin mood-idle theme-nailong">
+            <div class="cabin-topbar">
+              <div class="cabin-title-group">
+                <div id="companionName" class="companion-name">🦖 奶龙风格 · 元气开心果</div>
+                <span id="moodBadge" class="mood-badge">😊 准备出发</span>
+              </div>
+              <div class="cabin-actions">
+                <div class="reward-counter" title="1 颗可兑换 1 次课后幸运转盘">
+                  <span id="rewardIcon">⭐</span>
+                  <strong id="diamondCount">0</strong>
+                </div>
+                <button id="pearlRulesBtn" type="button" class="cabin-btn" title="查看奖励获取与转盘规则">❓ 规则</button>
+                <button id="soundToggleBtn" type="button" class="cabin-btn" title="切换奖励音效">🔔</button>
+                <button id="uploadAvatarBtn" type="button" class="cabin-btn" title="为当前角色换一张高清立绘">🖼️ 换立绘</button>
+                <input id="avatarUploadInput" type="file" accept="image/*" hidden />
+              </div>
+            </div>
+
+            <div id="pearlRulesPopover" class="pearl-rules-popover hidden">
+              <div class="pearl-rules-head">
+                <strong>🎁 末影珍珠 / 角色能量获取规则（1 颗 = 课后转盘 1 次）</strong>
+              </div>
+              <ul>
+                <li><strong>① 消灭今日旧错</strong>：说出右侧旧错正确表达，每条 +1（上限 2）</li>
+                <li><strong>② 点亮连接词芯片</strong>：每点亮 2 个目标连接词 +1（上限 2）</li>
+                <li><strong>③ 长句能量连击</strong>：单轮 ≥15 词且含逻辑连接词 +1（上限 3）</li>
+                <li><strong>④ 主动互动反问</strong>：主动向 AI 提问反问 +1（上限 1）</li>
+                <li><strong>⑤ 完赛与高分奖</strong>：打分完赛 +1；≥133 再 +1；≥140 卓越再 +1</li>
+              </ul>
+              <div class="pearl-rules-foot">课后每颗珍珠可转 1 次幸运转盘（保底 10~50 积分），积分可兑换 Minecraft 时长、零食或乐高！</div>
+            </div>
+
+            <div id="reconnectBanner" class="reconnect-banner hidden">
+              <span id="reconnectBannerText">⚡ 网络波动，正在自动重连...</span>
+              <button id="manualReconnectBtn" type="button" class="btn btn-amber btn-sm hidden">🔄 重新连接继续聊</button>
+            </div>
+
+            <div class="portrait-stage">
+              <div id="holoFallback" class="holo-fallback">
+                <div class="holo-ring r1"></div>
+                <div class="holo-ring r2"></div>
+                <div id="holoIcon" class="holo-icon">🦾</div>
+                <div class="holo-hint">点击右上角「🖼️ 换立绘」可自定义高清头像</div>
+              </div>
+              <img id="imgIdle" class="portrait-layer active" alt="角色待机" />
+              <img id="imgSpeaking" class="portrait-layer" alt="角色说话" />
+              <img id="imgExcited" class="portrait-layer" alt="角色惊喜" />
+              <div id="coachCallout" class="coach-callout hidden">Spot on!</div>
+              <div id="rewardBurstLayer" class="reward-burst-layer"></div>
+              <div id="finishCountdownOverlay" class="finish-countdown-overlay hidden">
+                <div class="finish-countdown-badge">⏰ 12 分钟训练完成</div>
+                <div id="finishCountdownNum" class="finish-countdown-num">10</div>
+                <div id="finishCountdownTip" class="finish-countdown-tip">准备收尾，即将提醒结束并打分</div>
+              </div>
+            </div>
+
+            <div class="cabin-wave-wrap">
+              <canvas id="voiceWaveCanvas" width="460" height="40"></canvas>
+              <div class="cabin-status-row">
+                <span id="companionMoodText" class="companion-mood-text">戴上耳机点开始，我和你一起闯关！</span>
+                <span id="aiSpeakingPill" class="speaking-pill">等待开练</span>
+              </div>
+            </div>
+
+            <div class="pearl-progress-wrap">
+              <div class="pearl-progress-top">
+                <span id="pearlProgressLabel">⭐ 本场进度：0 / 5（集满 5 颗解锁宝箱）</span>
+                <span id="pearlGoalBadge" class="pearl-goal-badge">课后转盘蓄力中</span>
+              </div>
+              <div class="pearl-progress-track">
+                <div id="pearlProgressFill" class="pearl-progress-fill" style="width: 0%;"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="subblock" style="margin-top:10px;margin-bottom:0;">
+            <div class="subblock-title">目标词能量（说到即点亮 💎，每 2 个连接词 +1 颗奖励）</div>
+            <div id="targetBubbles" class="bubble-list"></div>
+          </div>
+        </div>
+
+        <!-- Right Column: Always-On Live Subtitles + Compact Scaffold/Image Tabs + Score Card -->
+        <div class="panel dialogue-panel">
+          <div class="live-subtitle-panel">
+            <div class="subtitle-panel-head">
+              <div class="subtitle-head-left">
+                <h2>💬 实时对话字幕</h2>
+                <span id="autosaveStatus" class="autosave-hint">实时自动存盘已就绪</span>
+              </div>
+              <button id="subtitleSizeBtn" type="button" class="btn btn-outline btn-sm">🔍 大字字幕</button>
+            </div>
+            <div id="transcriptBox" class="transcript-box">
+              <div class="empty-hint">戴好耳机，点击上方「🎙️ 开始 12 分钟训练」，AI 与 Lucus 的每一句英文转写都会实时滚屏显示在这里。</div>
+            </div>
+            <div class="nudge-row">
+              <input id="nudgeInput" type="text" placeholder="家长静默提示（如：Ask him to compare Endermen and Creepers）" />
+              <button id="sendNudgeBtn" type="button" class="btn btn-outline btn-sm">发送提示</button>
+            </div>
+          </div>
+
+          <div class="scaffold-switcher">
+            <div class="scaffold-subtabs">
+              <button type="button" class="subtab-btn active" data-subtab="scaffold">🎯 今日话题与旧错</button>
+              <button type="button" class="subtab-btn" data-subtab="image">🖼️ 看图传给 AI</button>
+              <span id="modeBadge" class="tag" style="margin-left:auto;">Mode A</span>
+            </div>
+
+            <div id="subtab-scaffold" class="subtab-panel active">
+              <div id="customTopicOverrideBanner" class="custom-override-banner hidden"></div>
+              <div class="subblock" style="margin-bottom:10px;">
+                <div class="subblock-title">Step 1 · 今日待消灭旧错（开场先造 1 句，说对即 +1 颗）</div>
+                <div id="echoCheckCards" class="echo-cards"></div>
+              </div>
+              <div class="subblock" style="margin-bottom:0;">
+                <div class="subblock-title" id="scaffoldHeading">话题任务卡</div>
+                <div id="topicScaffoldArea"></div>
+              </div>
+            </div>
+
+            <div id="subtab-image" class="subtab-panel">
+              <div id="imageDropzone" class="dropzone">
+                <input id="imageFileInput" type="file" accept="image/*" hidden />
+                <p>点击选择或拖入 KET Part 2 图片 / 真题截图</p>
+                <div id="imagePreviewWrap" class="image-preview-wrap hidden">
+                  <img id="imagePreview" alt="预览图片" />
+                  <div class="image-actions">
+                    <button id="sendImageBtn" type="button" class="btn btn-primary btn-sm">📤 发送图片给 AI 看</button>
+                    <button id="clearImageBtn" type="button" class="btn btn-outline btn-sm">清除</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Post-Session Score Card -->
+          <div id="scoreCardSection" class="score-section hidden"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: HISTORY & PROGRESS -->
+    <section id="tab-history" class="tab-panel">
+      <div class="panel">
+        <div class="panel-header">
+          <h2>KET 模拟分进步曲线（目标线：140 Distinction 卓越）</h2>
+          <button id="refreshHistoryBtn" class="btn btn-outline btn-sm">🔄 刷新记录</button>
+        </div>
+        <div id="progressChartWrap" class="chart-wrap"></div>
+      </div>
+
+      <div class="history-grid">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>全部练习档案</h2>
+            <span id="sessionCountTag" class="tag">0 场</span>
+          </div>
+          <div id="sessionList" class="session-list"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2>单场详情与原声回放</h2>
+          </div>
+          <div id="sessionDetail" class="session-detail">
+            <div class="empty-hint">点击左侧任意一场记录，即可查看 KET 四维评分、红绿升级句、逐字稿并回放孩子原声。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: ERROR LEDGER -->
+    <section id="tab-ledger" class="tab-panel">
+      <div class="panel">
+        <div class="panel-header">
+          <h2>动态错因账本（连续 3 场正确即自动标为“已攻克”）</h2>
+          <div id="ledgerStats" class="ledger-stats"></div>
+        </div>
+
+        <form id="addLedgerForm" class="add-ledger-form">
+          <input id="newErrTitle" type="text" placeholder="错因名称（如：第三人称单数漏 -s）" required />
+          <input id="newErrCue" type="text" placeholder="目标提示词（如：he likes / she goes）" required />
+          <input id="newErrBad" type="text" placeholder="典型错句" />
+          <input id="newErrGood" type="text" placeholder="B1 正确表达" />
+          <select id="newErrPriority">
+            <option value="P0">P0</option>
+            <option value="P1" selected>P1</option>
+            <option value="P2">P2</option>
+          </select>
+          <button type="submit" class="btn btn-primary btn-sm">+ 添加错因</button>
+        </form>
+
+        <h3 class="ledger-group-title">🔥 进行中（Active）</h3>
+        <div id="activeLedgerList" class="ledger-grid"></div>
+
+        <h3 class="ledger-group-title">🏆 已攻克（Mastered）</h3>
+        <div id="masteredLedgerList" class="ledger-grid"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: REWARDS & POINTS SHOP -->
+    <section id="tab-rewards" class="tab-panel">
+      <div class="rewards-kpi-grid">
+        <div class="panel kpi-card highlight">
+          <div class="kpi-label">当前可用积分</div>
+          <div id="rwBalance" class="kpi-value primary">0</div>
+          <div class="kpi-sub">随时可兑换下方奖励</div>
+        </div>
+        <div class="panel kpi-card">
+          <div class="kpi-label">历史累计总积分</div>
+          <div id="rwTotalEarned" class="kpi-value">0</div>
+          <div class="kpi-sub">每次转盘点滴积累</div>
+        </div>
+        <div class="panel kpi-card">
+          <div class="kpi-label">已兑换使用积分</div>
+          <div id="rwTotalSpent" class="kpi-value">0</div>
+          <div class="kpi-sub">已兑现激励</div>
+        </div>
+        <div class="panel kpi-card">
+          <div class="kpi-label">待抽奖珍珠</div>
+          <div id="rwUnspunPearls" class="kpi-value amber">0</div>
+          <button id="openWheelFromTabBtn" type="button" class="btn btn-amber btn-sm" style="margin-top:6px;">🎡 立即去转盘</button>
+        </div>
+        <div class="panel kpi-card">
+          <div class="kpi-label">当前段位 · 连续打卡</div>
+          <div id="rwRankTitle" class="kpi-rank">Lv.1 新手探险家</div>
+          <div id="rwStreakDays" class="kpi-sub">连续训练 0 天</div>
+        </div>
+      </div>
+
+      <div class="rewards-wheel-showcase">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>🎡 幸运积分大转盘</h2>
+            <span id="inlineWheelRemaining" class="tag">待抽 0 颗</span>
+          </div>
+          <div class="inline-wheel-body">
+            <div class="wheel-stage" id="inlineWheelStage">
+              <div class="wheel-pointer">▼</div>
+              <canvas id="inlineLuckyWheelCanvas" width="320" height="320"></canvas>
+              <div id="inlineWheelBurst" class="reward-burst-layer"></div>
+            </div>
+            <div id="inlineWheelResult" class="wheel-result-text">点击下方按钮转动幸运大转盘，保底 10~50 分！</div>
+            <div id="inlineWheelHistory" class="wheel-spin-history"></div>
+            <div class="wheel-btn-row">
+              <button id="inlineSpinOneBtn" type="button" class="btn btn-amber">🎯 消耗 1 颗正式抽奖</button>
+              <button id="inlineSpinAllBtn" type="button" class="btn btn-primary">⚡ 全部连抽</button>
+              <button id="inlineDemoSpinBtn" type="button" class="btn btn-outline">👀 试转体验（不记分）</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2>🎭 伙伴能量收藏馆（点击切换转盘中心徽章）</h2>
+            <span class="tag">1 颗 = 1 次转盘机会</span>
+          </div>
+          <div id="rwCharCollection" class="char-collection-grid"></div>
+          <div class="wheel-odds-box">
+            <div class="wheel-odds-title">🎯 幸运转盘格位与保底概率（100% 正积分不落空）</div>
+            <div class="wheel-odds-grid">
+              <span class="odds-chip"><i style="background:#64748b"></i>10分 探索 · 25%</span>
+              <span class="odds-chip"><i style="background:#0284c7"></i>15分 稳健 · 25%</span>
+              <span class="odds-chip"><i style="background:#059669"></i>20分 能量 · 20%</span>
+              <span class="odds-chip"><i style="background:#7c3aed"></i>25分 稀有 · 15%</span>
+              <span class="odds-chip"><i style="background:#d97706"></i>30分 史诗 · 10%</span>
+              <span class="odds-chip"><i style="background:#dc2626"></i>50分 传说 · 5%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <h2>🎁 奖励兑换商店（Lucus 自主选礼，家长核销）</h2>
+        </div>
+        <div id="voucherList" class="voucher-grid"></div>
+        <form id="addVoucherForm" class="add-voucher-form">
+          <select id="newVoucherTier">
+            <option value="小奖">小奖</option>
+            <option value="中奖">中奖</option>
+            <option value="大奖">大奖</option>
+          </select>
+          <input id="newVoucherTitle" type="text" placeholder="添加自定义奖励（如：周末去动物园 / 选一本漫画）" required />
+          <input id="newVoucherCost" type="number" min="50" step="50" placeholder="所需积分" required />
+          <button type="submit" class="btn btn-primary btn-sm">+ 添加奖励项</button>
+        </form>
+      </div>
+
+      <div class="rewards-logs-grid">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>📈 每次训练积分明细</h2>
+          </div>
+          <div id="pointLogsList" class="logs-list"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header">
+            <h2>🧾 积分兑换使用记录</h2>
+          </div>
+          <div id="redemptionLogsList" class="logs-list"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Lucky Wheel Modal -->
+  <div id="wheelModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card wheel-modal-card">
+      <div class="modal-header">
+        <h2>🎡 幸运积分转盘（1 颗珍珠转 1 次）</h2>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span id="wheelRemainingPearls" class="tag">剩余 0 颗</span>
+          <button id="closeWheelBtn" class="icon-btn" aria-label="关闭">✕</button>
+        </div>
+      </div>
+      <div class="modal-body wheel-modal-body">
+        <div class="wheel-stage">
+          <div class="wheel-pointer">▼</div>
+          <canvas id="luckyWheelCanvas" width="320" height="320"></canvas>
+          <div id="modalWheelBurst" class="reward-burst-layer"></div>
+        </div>
+        <div id="wheelResultText" class="wheel-result-text">点击下方按钮开始转动幸运转盘，保底 10~50 分！</div>
+        <div id="wheelSpinHistory" class="wheel-spin-history"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="spinOneBtn" type="button" class="btn btn-amber">🎯 转一次（消耗 1 颗）</button>
+        <button id="spinAllBtn" type="button" class="btn btn-primary">⚡ 全部连抽</button>
+        <button id="modalDemoSpinBtn" type="button" class="btn btn-outline">👀 试转体验</button>
+        <button id="wheelDoneBtn" type="button" class="btn btn-outline">完成并返回</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>⚙️ 设置与模型检测</h2>
+        <button id="closeSettingsBtn" class="icon-btn" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="form-field">
+          <span>Google AI Studio API Key（仅保存在本机 config.local.json）</span>
+          <div class="key-row">
+            <input id="cfgApiKey" type="password" placeholder="粘贴 AIza... 开头的 Key" />
+            <button id="toggleKeyVisBtn" type="button" class="btn btn-outline btn-sm">显示</button>
+          </div>
+        </label>
+
+        <div class="form-grid-2">
+          <label class="form-field">
+            <span>孩子昵称</span>
+            <input id="cfgChildName" type="text" value="哼哼" />
+          </label>
+          <label class="form-field">
+            <span>英文名（对话称呼）</span>
+            <input id="cfgChildEnglishName" type="text" value="Lucus" />
+          </label>
+        </div>
+
+        <label class="form-field">
+          <span>AI 音色</span>
+          <select id="cfgVoiceName">
+            <option value="auto">跟随角色自动匹配（推荐）</option>
+            <option value="Puck">Puck（阳光少年/活力推荐）</option>
+            <option value="Orus">Orus（酷炫沉稳男声）</option>
+            <option value="Zephyr">Zephyr（清亮明快音色）</option>
+            <option value="Charon">Charon（沉稳男声）</option>
+            <option value="Fenrir">Fenrir（浑厚男声）</option>
+            <option value="Aoede">Aoede（清晰温柔女声）</option>
+            <option value="Kore">Kore（清晰标准女声）</option>
+          </select>
+        </label>
+
+        <div class="form-grid-2">
+          <label class="form-field">
+            <span>实时语音模型（Live Model）</span>
+            <select id="cfgLiveModelSelect"></select>
+            <input id="cfgLiveModelCustom" type="text" placeholder="或手动输入，如 models/gemini-4-live" />
+          </label>
+          <label class="form-field">
+            <span>课后打分模型（Scoring Model）</span>
+            <select id="cfgScoringModelSelect"></select>
+            <input id="cfgScoringModelCustom" type="text" placeholder="或手动输入，如 gemini-3.8-flash" />
+          </label>
+        </div>
+
+        <label class="form-field">
+          <span>防抢话静音等待时长：<strong id="silenceValLabel">1600 ms</strong>（停顿思考越久可调越大）</span>
+          <input id="cfgSilenceMs" type="range" min="1000" max="2500" step="100" value="1600" />
+        </label>
+
+        <label class="checkbox-field">
+          <input id="cfgAudioScoring" type="checkbox" checked />
+          <span>课后打分时附上孩子原声音频（实测真实发音并纠偏语音误识；若遇免费层限流会自动降级纯文本评分）</span>
+        </label>
+
+        <div id="probeStatusBox" class="probe-box hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="saveAndProbeBtn" class="btn btn-primary">💾 保存并检测可用模型</button>
+        <button id="saveOnlyBtn" class="btn btn-outline">仅保存关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

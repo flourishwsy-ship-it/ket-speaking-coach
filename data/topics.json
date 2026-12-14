@@ -1,0 +1,213 @@
+{
+  "modeA": [
+    {
+      "id": "minecraft_base",
+      "title": "Minecraft Survival Base & Redstone",
+      "zhTitle": "我的世界：生存基地与红石机关",
+      "starterPrompt": "Design a safe Minecraft base for you and your cats, and explain why each part helps you survive.",
+      "scaffoldConnectors": ["because", "so that", "when", "if", "for example"]
+    },
+    {
+      "id": "titanic_ships",
+      "title": "Titanic & Historic Ocean Ships",
+      "zhTitle": "泰坦尼克号与传奇远洋船只",
+      "starterPrompt": "Talk about what happened to a famous ship in history and what a smart captain would do differently.",
+      "scaffoldConnectors": ["when", "didn't", "so that", "more dangerous than", "something that"]
+    },
+    {
+      "id": "avengers_team",
+      "title": "Avengers Superhero Showdown",
+      "zhTitle": "复仇者联盟：超能力与团队协作",
+      "starterPrompt": "Pick your favorite Avenger, compare two heroes, and explain how they would solve a city emergency.",
+      "scaffoldConnectors": ["more powerful than", "so that", "because", "although", "if"]
+    },
+    {
+      "id": "cat_life",
+      "title": "Cats & Dream Pet Care",
+      "zhTitle": "猫咪日常与理想宠物照顾",
+      "starterPrompt": "Describe what makes a cat a great pet and tell a story about a funny or clever thing a cat did.",
+      "scaffoldConnectors": ["when", "because", "stay calm", "so that", "for example"]
+    },
+    {
+      "id": "outdoor_adventure",
+      "title": "Hiking, Running & Cycling Adventure",
+      "zhTitle": "爬山、跑步与骑车户外历险",
+      "starterPrompt": "Tell a story about an unforgettable hike, run, or bike ride you did and how you handled a challenge.",
+      "scaffoldConnectors": ["when", "went", "more exciting than", "so that", "stay safe"]
+    },
+    {
+      "id": "custom_free",
+      "title": "Custom Free Topic",
+      "zhTitle": "✨ 自由自定义话题（按右侧输入框聊）",
+      "starterPrompt": "Talk freely about the student's custom topic and guide 3-to-4-sentence connected answers.",
+      "scaffoldConnectors": ["because", "so that", "when", "if", "for example"]
+    }
+  ],
+  "modeB": [
+    {
+      "id": "weekend_outdoor",
+      "title": "Weekend Outdoor Fun",
+      "zhTitle": "KET Part 2 · 周末户外活动选择（兴趣桥接）",
+      "partnerPrompt": "Do you like these different weekend activities? Let's talk about each one and decide which is best for a sunny Saturday!",
+      "cards": [
+        { "icon": "⛰️", "label": "Hiking in the mountains", "hint": "fresh air / great view / tiring" },
+        { "icon": "🚴", "label": "Cycling by the lake", "hint": "fast / exciting / need helmet" },
+        { "icon": "🏃", "label": "Running in the park", "hint": "healthy / easy / free" },
+        { "icon": "🐈", "label": "Playing with a pet cat", "hint": "relaxing / cute / indoor" },
+        { "icon": "🎮", "label": "Building in Minecraft", "hint": "creative / fun / no sunshine" }
+      ],
+      "examinerFollowUps": [
+        "Which of these activities do you think is the healthiest? Why?",
+        "Do you prefer doing activities with friends or alone?"
+      ]
+    },
+    {
+      "id": "after_school",
+      "title": "After-School Activities",
+      "zhTitle": "KET Part 2 · 放学后活动（高频日常）",
+      "partnerPrompt": "Which of these after-school activities would you like to try with your classmates? Let's discuss them together.",
+      "cards": [
+        { "icon": "⚽", "label": "Football club", "hint": "teamwork / energetic / muddy" },
+        { "icon": "🎨", "label": "Art & drawing class", "hint": "creative / quiet / relaxing" },
+        { "icon": "🤖", "label": "Robotics & coding", "hint": "clever / problem-solving" },
+        { "icon": "🏊", "label": "Swimming practice", "hint": "cool / strong / wet hair" },
+        { "icon": "📚", "label": "School reading club", "hint": "stories / peaceful / learn words" }
+      ],
+      "examinerFollowUps": [
+        "Is it better to do sports or quiet hobbies after school? Why?",
+        "What new club would you like your school to have?"
+      ]
+    },
+    {
+      "id": "birthday_gift",
+      "title": "Choosing a Birthday Gift for a Friend",
+      "zhTitle": "KET Part 2 · 给朋友挑生日礼物（高频日常）",
+      "partnerPrompt": "Our friend is turning 10 next week! Which gift do you think is the best present for him or her?",
+      "cards": [
+        { "icon": "📖", "label": "An adventure book", "hint": "interesting / lasts long" },
+        { "icon": "🚲", "label": "A cool bike helmet", "hint": "safe / useful / outdoor" },
+        { "icon": "🧩", "label": "A hard Lego / puzzle set", "hint": "creative / hours of fun" },
+        { "icon": "🎟️", "label": "Two cinema tickets", "hint": "shared experience / Avengers" },
+        { "icon": "👕", "label": "A sports T-shirt", "hint": "useful / wear every week" }
+      ],
+      "examinerFollowUps": [
+        "Do you prefer getting toys or experiences like cinema tickets? Why?",
+        "Tell me about the best birthday gift you ever got."
+      ]
+    },
+    {
+      "id": "holiday_travel",
+      "title": "Ways to Travel on Holiday",
+      "zhTitle": "KET Part 2 · 假期出行方式（高频日常）",
+      "partnerPrompt": "If our class goes on a 3-day holiday trip, which way of traveling is the best? Let's compare all five!",
+      "cards": [
+        { "icon": "🚄", "label": "High-speed train", "hint": "fast / comfortable / see views" },
+        { "icon": "✈️", "label": "Airplane", "hint": "quickest / expensive / airport wait" },
+        { "icon": "🚗", "label": "Family car", "hint": "stop anytime / traffic jams" },
+        { "icon": "🚢", "label": "Big ferry ship", "hint": "ocean breeze / slow / fun" },
+        { "icon": "🚲", "label": "Short bike tour", "hint": "healthy / green / tiring" }
+      ],
+      "examinerFollowUps": [
+        "Which way of traveling is more exciting than taking a car? Why?",
+        "Where would you like to travel next year?"
+      ]
+    },
+    {
+      "id": "school_subjects",
+      "title": "Favorite School Subjects",
+      "zhTitle": "KET Part 2 · 学校科目讨论（高频日常）",
+      "partnerPrompt": "Let's look at these school subjects. Which ones are the most useful or fun for students our age?",
+      "cards": [
+        { "icon": "🔬", "label": "Science", "hint": "experiments / curious / useful" },
+        { "icon": "🧮", "label": "Maths", "hint": "solve problems / tricky" },
+        { "icon": "🏃", "label": "P.E. (Sports)", "hint": "active / stay healthy / fun" },
+        { "icon": "💻", "label": "Computer Science", "hint": "build games / useful" },
+        { "icon": "🗺️", "label": "History & Geography", "hint": "past stories / Titanic / maps" }
+      ],
+      "examinerFollowUps": [
+        "What makes a school lesson interesting for you?",
+        "Which subject do you think is harder than the others? Why?"
+      ]
+    }
+  ],
+  "modeC": [
+    {
+      "id": "impact1_u1_city",
+      "title": "Impact 1 Unit 1 · Life in the City",
+      "zhTitle": "同步 Impact 1 Unit 1 · 城市探索与生活",
+      "quickQuestions": [
+        "What is your favorite place in your city, and why do you like going there?",
+        "Is your neighborhood noisy or quiet? What can you see near your home?",
+        "How do people usually travel around your city—by metro, car, or bike?",
+        "What is one thing in your city that you would like to change?"
+      ],
+      "tellMePrompts": [
+        "Tell me something about an interesting street, park, or building in your city.",
+        "Tell me something about what you usually do in your city on weekends."
+      ]
+    },
+    {
+      "id": "ket_part1_daily",
+      "title": "KET Part 1 · Hobbies, Pets & Sports",
+      "zhTitle": "KET Part 1 拓展快测 · 爱好、宠物与运动",
+      "quickQuestions": [
+        "What sports do you usually do after school or on weekends?",
+        "Do you have any pets, or what kind of pet would you like to keep?",
+        "What kind of movies or games do you enjoy with your friends?",
+        "What did you do last Sunday?"
+      ],
+      "tellMePrompts": [
+        "Tell me something about a sport or outdoor activity you really enjoy.",
+        "Tell me something about your favorite movie or game."
+      ]
+    }
+  ],
+  "exam": [
+    {
+      "id": "exam_set_1",
+      "title": "KET Full Mock 1 · Everyday Life & Hobbies",
+      "zhTitle": "KET 全真 9 分钟模拟考 · 套题 1（日常与休闲）",
+      "part1Questions": [
+        "What's your first name? And how old are you?",
+        "Where do you live? Tell me something about your home or city.",
+        "What do you like doing in your free time?",
+        "Tell me something about a movie or story you watched or read recently."
+      ],
+      "part2Theme": "Doing Things Together on Weekend",
+      "cards": [
+        { "icon": "🍿", "label": "Watching a film", "hint": "exciting / snacks / sit still" },
+        { "icon": "🚴", "label": "Riding bikes in a park", "hint": "healthy / fresh air" },
+        { "icon": "🍳", "label": "Cooking dinner at home", "hint": "tasty / learn skills" },
+        { "icon": "🐕", "label": "Walking a pet", "hint": "fun / outdoor / cute" },
+        { "icon": "🏛️", "label": "Visiting a science museum", "hint": "learn new things" }
+      ],
+      "part2FollowUps": [
+        "Do you prefer indoor or outdoor activities with friends? Why?",
+        "Which of these activities is the most interesting for 9-year-olds?"
+      ]
+    },
+    {
+      "id": "exam_set_2",
+      "title": "KET Full Mock 2 · School, Travel & Sports",
+      "zhTitle": "KET 全真 9 分钟模拟考 · 套题 2（校园、旅行与运动）",
+      "part1Questions": [
+        "Which school subject do you enjoy the most, and why?",
+        "How do you usually get to school every morning?",
+        "Do you like doing sports? What sports are you good at?",
+        "Tell me something about a trip or outdoor adventure you had in the past."
+      ],
+      "part2Theme": "Places to Visit on a School Trip",
+      "cards": [
+        { "icon": "🌲", "label": "A mountain forest park", "hint": "hiking / trees / wildlife" },
+        { "icon": "⚓", "label": "A maritime / ship museum", "hint": "old ships / history" },
+        { "icon": "🐾", "label": "An animal rescue center", "hint": "cats & dogs / caring" },
+        { "icon": "🏟️", "label": "A big sports stadium", "hint": "running / exciting" },
+        { "icon": "🔭", "label": "A space planetarium", "hint": "stars / planets / cool" }
+      ],
+      "part2FollowUps": [
+        "Do you like going on school trips? Why or why not?",
+        "Is it better to learn from books or by visiting real places?"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "version": "1.4.0",
+  "releasedAt": "2026-12-14",
+  "repoProvider": "github",
+  "repoOwner": "flourishwsy-ship-it",
+  "repoName": "ket-speaking-coach",
+  "branch": "main",
+  "notes": "支持多电脑一键在线更新、一键导出脱敏纯净包、全程双人录音、自适应 Step 3 升阶重说与大白话评分"
+}

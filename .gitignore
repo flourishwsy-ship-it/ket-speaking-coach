@@ -1,0 +1,13 @@
+# User secrets & local configuration (NEVER commit)
+config.local.json
+
+# Personal learning records, error ledger, rewards, and recordings
+data/error_ledger.json
+data/rewards.json
+data/sessions/
+data/audio/
+
+# Build / update / temporary artifacts
+dist/
+backup/
+*.log

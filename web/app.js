@@ -1,0 +1,3609 @@
+(() => {
+  'use strict';
+
+  const DEFAULT_CONFIG = {
+    apiKey: '',
+    liveModel: 'models/gemini-4-live',
+    scoringModel: 'gemini-3.8-flash',
+    voiceName: 'auto',
+    character: 'nailong',
+    soundEnabled: true,
+    silenceMs: 1600,
+    childName: '哼哼',
+    childEnglishName: 'Lucus',
+    enableAudioScoring: true,
+  };
+
+  const CHARACTERS = {
+    iron: {
+      id: 'iron',
+      icon: '🦾',
+      accent: '#38bdf8',
+      title: '🦾 钢铁侠风格 · 酷炫发明家搭档',
+      voiceName: 'Charon',
+      rewardIcon: '💎',
+      idleText: '战甲通讯已就绪！点开始，我们聊聊你的最强创意。',
+      personaPrompt: 'Character persona: Speak like a witty, cool, encouraging tech-inventor superhero mentor (Iron-suit hero vibe). Be clever and fun, but keep ALL English strictly at natural A2+-B1 level.',
+    },
+    hulk: {
+      id: 'hulk',
+      icon: '💚',
+      accent: '#22c55e',
+      title: '💚 博士浩克 · 戴眼镜的大块头学霸',
+      voiceName: 'Fenrir',
+      rewardIcon: '💎',
+      idleText: '哈哈！博士浩克准备好了，咱们一起把长句练得稳稳的！',
+      personaPrompt: 'Character persona: Speak like a warm, big-hearted, smart scientist hero (Smart Hulk with glasses). CRITICAL: NEVER use broken caveman grammar like "Hulk smash"; ALWAYS model clean, complete A2+-B1 English sentences.',
+    },
+    nailong: {
+      id: 'nailong',
+      icon: '🦖',
+      accent: '#f59e0b',
+      title: '🦖 奶龙风格 · 元气开心果',
+      voiceName: 'Puck',
+      rewardIcon: '⭐',
+      idleText: '嗷呜～奶龙上线啦！说对好句子就给你撒小星星哦！',
+      personaPrompt: 'Character persona: Speak like a cheerful, playful, upbeat cartoon dinosaur buddy who gets excited easily and loves food, games, and outdoor fun. Keep English natural A2+-B1.',
+    },
+    enderman: {
+      id: 'enderman',
+      icon: '👾',
+      accent: '#c084fc',
+      title: '👾 末影人 · 末地好哥们',
+      voiceName: 'Orus',
+      rewardIcon: '🟣',
+      idleText: '末影人已传送到位！多用连接词就能收集末影珍珠 🟣！',
+      personaPrompt: 'Character persona: Speak like a cool, mysterious-yet-friendly Minecraft Enderman buddy who loves exploring blocks, bases, and adventures. Keep ALL English natural everyday A2+-B1.',
+    },
+    examiner: {
+      id: 'examiner',
+      icon: '🎓',
+      accent: '#60a5fa',
+      title: '🎓 标准考官 · Cambridge KET 模拟',
+      voiceName: 'Aoede',
+      rewardIcon: '🏆',
+      idleText: '模拟考官已就位，帮你提前适应真实 KET 考场节奏。',
+      personaPrompt: 'Character persona: Act as a warm, clear, professional Cambridge KET Speaking Examiner. Use standard A2+-B1 exam phrasing.',
+    },
+  };
+
+  const WHEEL_SLICES = [
+    { points: 10, weight: 25, label: '10 分', tier: '探索', color: '#64748b' },
+    { points: 15, weight: 25, label: '15 分', tier: '稳健', color: '#0284c7' },
+    { points: 20, weight: 20, label: '20 分', tier: '能量', color: '#059669' },
+    { points: 25, weight: 15, label: '25 分', tier: '稀有', color: '#7c3aed' },
+    { points: 30, weight: 10, label: '30 分', tier: '史诗', color: '#d97706' },
+    { points: 50, weight: 5,  label: '50 分', tier: '传说', color: '#dc2626' },
+  ];
+
+  const DEFAULT_REWARDS = {
+    totalPointsEarned: 0,
+    totalPointsSpent: 0,
+    pointsBalance: 0,
+    unspunPearls: 0,
+    totalPearlsEarned: 0,
+    streakDays: 0,
+    lastTrainedDate: '',
+    byCharacter: { iron: 0, hulk: 0, nailong: 0, enderman: 0, examiner: 0 },
+    vouchers: [
+      { id: 'v_small', tier: '小奖', title: '自选一个小零食 或 周末多玩 5 分钟我的世界', cost: 300 },
+      { id: 'v_medium', tier: '中奖', title: '周末多玩 15 分钟我的世界', cost: 650 },
+      { id: 'v_large', tier: '大奖', title: '买乐高玩具或我的世界周边（金额不超过 200 元）/ 周末玩 1 小时我的世界', cost: 2000 },
+    ],
+    pointLogs: [],
+    redemptions: [],
+  };
+
+  const state = {
+    config: { ...DEFAULT_CONFIG },
+    topics: null,
+    ledger: [],
+    sessions: [],
+    rewards: JSON.parse(JSON.stringify(DEFAULT_REWARDS)),
+    mode: 'modeA',
+    character: 'nailong',
+    soundEnabled: true,
+    selectedTopicId: '',
+    customImageBase64: '',
+    customImageMime: 'image/jpeg',
+
+    // Live session runtime
+    isRunning: false,
+    isPaused: false,
+    isMuted: false,
+    sessionIsTrial: false,
+    isConfigExpandedInLive: false,
+    subtitleLargeFont: false,
+    sessionId: '',
+    sessionStartIso: '',
+    elapsedSec: 0,
+    currentStep: 1,
+    step1BoyTurns: 0,
+    step2Entered: false,
+    step3Triggered: false,
+    step3WrapSent: false,
+    finishCountdownSec: 0,
+    finishCountdownTimerId: null,
+    timerId: null,
+
+    ws: null,
+    setupDone: false,
+    setupCompatLevel: 0,
+    resumptionHandle: '',
+    reconnectAttempts: 0,
+    reconnectTimerId: null,
+    isReconnecting: false,
+    manualStopping: false,
+    goAwayPending: false,
+    pendingStageInstruction: '',
+    stageFlushTimerId: null,
+    audioGateUntilMs: 0,
+    aiAudioEndMs: 0,
+    reconnectAudioBuffer: [],
+    silentKeepaliveCounter: 0,
+    micStream: null,
+    captureCtx: null,
+    workletNode: null,
+    playCtx: null,
+    playAnalyser: null,
+    playAnalyserBuf: null,
+    nextPlayTime: 0,
+    activeAudioSources: [],
+
+    // Avatar & emotion state
+    avatarMood: 'idle',
+    excitedUntilMs: 0,
+    lastSpeechMs: 0,
+    diamondCount: 0,
+    pearlStats: {
+      echoIdsLit: new Set(),
+      topicCuesLit: new Set(),
+      topicCuePearls: 0,
+      longSentenceCount: 0,
+      questionCount: 0,
+      finishBonus: 0,
+      lastBoyTextNormalized: '',
+    },
+    animFrameId: null,
+    micRms: 0,
+    portraitLoaded: { idle: false, speaking: false, excited: false },
+
+    transcript: [],
+    pendingUserText: '',
+    pendingAiText: '',
+    recordedChunks: [],
+    mixedRecordedChunks: [],
+    scoringUserChunks: [],
+    aiMixQueue: [],
+    aiMixQueueOffset: 0,
+    hangoverChunks: 0,
+    litCues: new Set(),
+    activeEchoTargets: [],
+    activeCueList: [],
+    selectedHistoryId: '',
+
+    // Wheel modal & inline wheel state
+    wheelEmblemChar: 'enderman',
+    wheelAngleDeg: 0,
+    inlineWheelAngleDeg: 0,
+    wheelSpinning: false,
+    activeWheelSessionId: '',
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function formatTimeMMSS(totalSec) {
+    const s = Math.max(0, Math.floor(totalSec));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  }
+
+  function todayYMD() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function makeSessionId() {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}_${state.mode}`;
+  }
+
+  async function apiJson(url, options = {}) {
+    const res = await fetch(url, options);
+    const text = await res.text();
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}: ${text}`);
+    }
+    return text ? JSON.parse(text) : null;
+  }
+
+  // ---------------- Initialization ----------------
+  async function init() {
+    bindEvents();
+    await Promise.all([loadConfig(), loadTopics(), loadLedger(), loadSessions(), loadRewards()]);
+    renderTopicOptions();
+    renderEchoAndScaffold();
+    renderCharacterStage();
+    renderLedgerTab();
+    renderHistoryTab();
+    renderRewardsTab();
+    updateApiBadge();
+    updatePearlProgressUI();
+  }
+
+  async function loadConfig() {
+    try {
+      const cfg = await apiJson('/api/config');
+      state.config = { ...DEFAULT_CONFIG, ...(cfg || {}) };
+    } catch (e) {
+      console.error('loadConfig failed:', e);
+    }
+    state.character = state.config.character || 'nailong';
+    state.soundEnabled = state.config.soundEnabled !== false;
+    const name = state.config.childName || '哼哼';
+    $('brandTitle').textContent = `${name} KET 口语教练`;
+    syncSettingsModalFromState();
+  }
+
+  async function loadTopics() {
+    try {
+      state.topics = await apiJson('/api/topics');
+    } catch (e) {
+      console.error('loadTopics failed:', e);
+      state.topics = { modeA: [], modeB: [], modeC: [], exam: [] };
+    }
+  }
+
+  async function loadLedger() {
+    try {
+      const data = await apiJson('/api/ledger');
+      state.ledger = Array.isArray(data) ? data : [];
+    } catch (e) {
+      console.error('loadLedger failed:', e);
+      state.ledger = [];
+    }
+  }
+
+  async function loadSessions() {
+    try {
+      const data = await apiJson('/api/sessions');
+      state.sessions = Array.isArray(data) ? data : [];
+    } catch (e) {
+      console.error('loadSessions failed:', e);
+      state.sessions = [];
+    }
+  }
+
+  function updateApiBadge() {
+    const hasKey = Boolean(state.config.apiKey && state.config.apiKey.trim());
+    const badge = $('apiBadge');
+    const banner = $('firstRunBanner');
+    if (hasKey) {
+      badge.textContent = 'API Key 已配置';
+      badge.className = 'status-pill ok';
+      banner.classList.add('hidden');
+    } else {
+      badge.textContent = '未配置 Key';
+      badge.className = 'status-pill warn';
+      banner.classList.remove('hidden');
+    }
+  }
+
+  // ---------------- Tabs & Settings ----------------
+  function bindEvents() {
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.tab;
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${tab}`));
+        if (tab === 'history') renderHistoryTab();
+        if (tab === 'ledger') renderLedgerTab();
+        if (tab === 'rewards') renderRewardsTab();
+      });
+    });
+
+    document.querySelectorAll('.subtab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sub = btn.dataset.subtab;
+        document.querySelectorAll('.subtab-btn').forEach((b) => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('.subtab-panel').forEach((p) => p.classList.toggle('active', p.id === `subtab-${sub}`));
+      });
+    });
+
+    $('modePills').addEventListener('click', (e) => {
+      const btn = e.target.closest('.mode-pill');
+      if (!btn || state.isRunning) return;
+      state.mode = btn.dataset.mode;
+      document.querySelectorAll('.mode-pill').forEach((b) => b.classList.toggle('active', b === btn));
+      $('modeBadge').textContent = btn.textContent.split('·')[0].trim();
+      renderTopicOptions();
+      renderEchoAndScaffold();
+      renderCharacterStage();
+    });
+
+    $('characterPills').addEventListener('click', async (e) => {
+      const btn = e.target.closest('.char-pill');
+      if (!btn || state.isRunning || state.mode === 'exam') return;
+      state.character = btn.dataset.char;
+      state.config.character = state.character;
+      renderCharacterStage();
+      if (state.config.apiKey) {
+        apiJson('/api/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(state.config, null, 2),
+        }).catch(() => {});
+      }
+    });
+
+    $('soundToggleBtn').addEventListener('click', () => {
+      state.soundEnabled = !state.soundEnabled;
+      state.config.soundEnabled = state.soundEnabled;
+      $('soundToggleBtn').textContent = state.soundEnabled ? '🔔' : '🔕';
+    });
+
+    $('uploadAvatarBtn').addEventListener('click', () => {
+      $('avatarUploadInput').click();
+    });
+    $('avatarUploadInput').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) await uploadCustomAvatar(file);
+      e.target.value = '';
+    });
+
+    $('topicSelect').addEventListener('change', (e) => {
+      state.selectedTopicId = e.target.value;
+      renderEchoAndScaffold();
+    });
+    $('customTopicInput').addEventListener('input', () => {
+      renderCustomTopicBanner();
+    });
+
+    $('openSettingsBtn').addEventListener('click', () => openSettings());
+    $('bannerOpenSettingsBtn').addEventListener('click', () => openSettings());
+    $('closeSettingsBtn').addEventListener('click', () => $('settingsModal').classList.add('hidden'));
+    $('toggleKeyVisBtn').addEventListener('click', () => {
+      const input = $('cfgApiKey');
+      const isPwd = input.type === 'password';
+      input.type = isPwd ? 'text' : 'password';
+      $('toggleKeyVisBtn').textContent = isPwd ? '隐藏' : '显示';
+    });
+    $('cfgSilenceMs').addEventListener('input', (e) => {
+      $('silenceValLabel').textContent = `${e.target.value} ms`;
+    });
+
+    $('saveOnlyBtn').addEventListener('click', async () => {
+      await saveSettingsFromModal();
+      $('settingsModal').classList.add('hidden');
+    });
+    $('saveAndProbeBtn').addEventListener('click', async () => {
+      await saveSettingsFromModal();
+      await probeModels();
+    });
+
+    $('startBtn').addEventListener('click', startSession);
+    $('pauseBtn').addEventListener('click', togglePause);
+    $('muteBtn').addEventListener('click', toggleMute);
+    $('reviewBtn').addEventListener('click', () => triggerStep3Review(true));
+    $('finishBtn').addEventListener('click', finishAndScore);
+
+    $('activePauseBtn').addEventListener('click', togglePause);
+    $('activeMuteBtn').addEventListener('click', toggleMute);
+    $('activeReviewBtn').addEventListener('click', () => triggerStep3Review(true));
+    $('activeFinishBtn').addEventListener('click', finishAndScore);
+    $('toggleConfigBarBtn').addEventListener('click', () => {
+      state.isConfigExpandedInLive = !state.isConfigExpandedInLive;
+      applyFocusCollapseState();
+    });
+
+    $('subtitleSizeBtn').addEventListener('click', () => {
+      state.subtitleLargeFont = !state.subtitleLargeFont;
+      $('transcriptBox').classList.toggle('large-font', state.subtitleLargeFont);
+      $('subtitleSizeBtn').textContent = state.subtitleLargeFont ? '🔍 标准字幕' : '🔍 大字字幕';
+    });
+
+    $('pearlRulesBtn').addEventListener('click', () => {
+      $('pearlRulesPopover').classList.toggle('hidden');
+    });
+
+    $('manualReconnectBtn').addEventListener('click', () => {
+      if (!state.isRunning) return;
+      state.reconnectAttempts = 0;
+      performSeamlessReconnect('正在手动重新连接...');
+    });
+
+    $('openWheelFromTabBtn').addEventListener('click', () => {
+      const stage = $('inlineWheelStage');
+      if (stage) stage.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      else openWheelModal('');
+    });
+    $('closeWheelBtn').addEventListener('click', closeWheelModal);
+    $('wheelDoneBtn').addEventListener('click', closeWheelModal);
+    $('spinOneBtn').addEventListener('click', () => runWheelSpin({ target: 'modal', isDemo: false }));
+    $('spinAllBtn').addEventListener('click', () => spinWheelAll('modal'));
+    $('modalDemoSpinBtn').addEventListener('click', () => runWheelSpin({ target: 'modal', isDemo: true }));
+
+    $('inlineSpinOneBtn').addEventListener('click', () => runWheelSpin({ target: 'inline', isDemo: false }));
+    $('inlineSpinAllBtn').addEventListener('click', () => spinWheelAll('inline'));
+    $('inlineDemoSpinBtn').addEventListener('click', () => runWheelSpin({ target: 'inline', isDemo: true }));
+
+    $('addVoucherForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const tier = $('newVoucherTier').value || '小奖';
+      const title = $('newVoucherTitle').value.trim();
+      const cost = Math.max(50, Number($('newVoucherCost').value) || 300);
+      if (!title) return;
+      state.rewards.vouchers.push({
+        id: 'v_' + Date.now(),
+        tier,
+        title,
+        cost,
+      });
+      await saveRewards();
+      $('addVoucherForm').reset();
+      renderRewardsTab();
+    });
+
+    $('sendNudgeBtn').addEventListener('click', sendManualNudge);
+    $('nudgeInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') sendManualNudge();
+    });
+
+    // Image dropzone
+    const dz = $('imageDropzone');
+    dz.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      $('imageFileInput').click();
+    });
+    dz.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dz.classList.add('dragover');
+    });
+    dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+    dz.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dz.classList.remove('dragover');
+      const file = e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file) handleImageFile(file);
+    });
+    $('imageFileInput').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) handleImageFile(file);
+    });
+    $('clearImageBtn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      state.customImageBase64 = '';
+      $('imagePreviewWrap').classList.add('hidden');
+      $('imageFileInput').value = '';
+    });
+    $('sendImageBtn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      sendCustomImageToLive();
+    });
+
+    $('refreshHistoryBtn').addEventListener('click', async () => {
+      await loadSessions();
+      renderHistoryTab();
+    });
+
+    $('addLedgerForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const title = $('newErrTitle').value.trim();
+      const targetCue = $('newErrCue').value.trim();
+      if (!title || !targetCue) return;
+      state.ledger.unshift({
+        id: 'custom_' + Date.now(),
+        priority: $('newErrPriority').value,
+        title,
+        description: '家长手动添加',
+        badExample: $('newErrBad').value.trim() || '-',
+        goodExample: $('newErrGood').value.trim() || targetCue,
+        targetCue,
+        occurrences: 1,
+        cleanStreak: 0,
+        status: 'active',
+        lastSeen: todayYMD(),
+      });
+      await saveLedger();
+      $('addLedgerForm').reset();
+      renderLedgerTab();
+      renderEchoAndScaffold();
+    });
+  }
+
+  function openSettings() {
+    syncSettingsModalFromState();
+    $('settingsModal').classList.remove('hidden');
+  }
+
+  function syncSettingsModalFromState() {
+    $('cfgApiKey').value = state.config.apiKey || '';
+    $('cfgChildName').value = state.config.childName || '哼哼';
+    $('cfgChildEnglishName').value = state.config.childEnglishName || 'Lucus';
+    $('cfgVoiceName').value = state.config.voiceName || 'auto';
+    $('cfgSilenceMs').value = state.config.silenceMs || 1600;
+    $('silenceValLabel').textContent = `${$('cfgSilenceMs').value} ms`;
+    $('cfgAudioScoring').checked = state.config.enableAudioScoring !== false;
+
+    const liveSel = $('cfgLiveModelSelect');
+    if (liveSel.options.length === 0) {
+      ['models/gemini-4-live', 'models/gemini-3.8-live', 'models/gemini-2.5-flash-native-audio-preview-12-2025'].forEach((m) => {
+        const opt = document.createElement('option');
+        opt.value = m;
+        opt.textContent = m;
+        liveSel.appendChild(opt);
+      });
+    }
+    liveSel.value = state.config.liveModel || 'models/gemini-4-live';
+    $('cfgLiveModelCustom').value = state.config.liveModel || 'models/gemini-4-live';
+
+    const scoreSel = $('cfgScoringModelSelect');
+    if (scoreSel.options.length === 0) {
+      ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-2.5-flash', 'gemini-2.0-flash'].forEach((m) => {
+        const opt = document.createElement('option');
+        opt.value = m;
+        opt.textContent = m;
+        scoreSel.appendChild(opt);
+      });
+    }
+    scoreSel.value = state.config.scoringModel || 'gemini-3.8-flash';
+    $('cfgScoringModelCustom').value = state.config.scoringModel || 'gemini-3.8-flash';
+
+    liveSel.onchange = () => { $('cfgLiveModelCustom').value = liveSel.value; };
+    scoreSel.onchange = () => { $('cfgScoringModelCustom').value = scoreSel.value; };
+  }
+
+  async function saveSettingsFromModal() {
+    const liveCustom = $('cfgLiveModelCustom').value.trim();
+    const scoreCustom = $('cfgScoringModelCustom').value.trim();
+    state.config = {
+      apiKey: $('cfgApiKey').value.trim(),
+      childName: $('cfgChildName').value.trim() || '哼哼',
+      childEnglishName: $('cfgChildEnglishName').value.trim() || 'Lucus',
+      voiceName: $('cfgVoiceName').value || 'auto',
+      character: state.character,
+      soundEnabled: state.soundEnabled,
+      liveModel: liveCustom || $('cfgLiveModelSelect').value || DEFAULT_CONFIG.liveModel,
+      scoringModel: scoreCustom || $('cfgScoringModelSelect').value || DEFAULT_CONFIG.scoringModel,
+      silenceMs: Number($('cfgSilenceMs').value) || 1600,
+      enableAudioScoring: $('cfgAudioScoring').checked,
+    };
+    await apiJson('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(state.config, null, 2),
+    });
+    $('brandTitle').textContent = `${state.config.childName} KET 口语教练`;
+    updateApiBadge();
+  }
+
+  async function probeModels() {
+    const box = $('probeStatusBox');
+    box.className = 'probe-box';
+    box.classList.remove('hidden');
+    if (!state.config.apiKey) {
+      box.className = 'probe-box err';
+      box.textContent = '请先填入 API Key 再检测。';
+      return;
+    }
+    box.textContent = '正在连接 Google AI Studio 检测 API Key 与可用模型...';
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(state.config.apiKey)}`);
+      const data = await res.json();
+      if (!res.ok) {
+        const msg = (data && data.error && data.error.message) || `HTTP ${res.status}`;
+        box.className = 'probe-box err';
+        box.innerHTML = `<strong>检测失败：</strong>${escapeHtml(msg)}<br><small>请检查代理节点是否处于 Google 支持地区，或 Key 是否已启用 Generative Language API。</small>`;
+        return;
+      }
+
+      const models = Array.isArray(data.models) ? data.models : [];
+      const liveModels = models
+        .filter((m) => (m.supportedGenerationMethods || []).includes('bidiGenerateContent') || /live|native-audio/i.test(m.name))
+        .map((m) => m.name);
+      const flashModels = models
+        .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent') && /flash/i.test(m.name) && !/live|tts|image/i.test(m.name))
+        .map((m) => m.name.replace(/^models\//, ''));
+
+      if (liveModels.length > 0) {
+        const sel = $('cfgLiveModelSelect');
+        sel.innerHTML = '';
+        liveModels.forEach((m) => {
+          const opt = document.createElement('option');
+          opt.value = m;
+          opt.textContent = m;
+          sel.appendChild(opt);
+        });
+        const preferred = liveModels.find((m) => m.includes('gemini-4-live')) || liveModels[0];
+        sel.value = preferred;
+        $('cfgLiveModelCustom').value = preferred;
+        state.config.liveModel = preferred;
+      }
+
+      if (flashModels.length > 0) {
+        const sel = $('cfgScoringModelSelect');
+        sel.innerHTML = '';
+        flashModels.forEach((m) => {
+          const opt = document.createElement('option');
+          opt.value = m;
+          opt.textContent = m;
+          sel.appendChild(opt);
+        });
+        const preferredFlash =
+          flashModels.find((m) => m.includes('gemini-3.8-flash')) ||
+          flashModels.find((m) => m.includes('gemini-3.6-flash')) ||
+          flashModels.find((m) => m.includes('gemini-2.5-flash')) ||
+          flashModels[0];
+        sel.value = preferredFlash;
+        $('cfgScoringModelCustom').value = preferredFlash;
+        state.config.scoringModel = preferredFlash;
+      }
+
+      await apiJson('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(state.config, null, 2),
+      });
+
+      box.className = 'probe-box ok';
+      box.innerHTML = `✅ Key 有效！检测到 <strong>${liveModels.length}</strong> 个实时语音模型、<strong>${flashModels.length}</strong> 个 Flash 评分模型。<br>当前已选 Live：<code>${escapeHtml(state.config.liveModel)}</code> ｜ 评分：<code>${escapeHtml(state.config.scoringModel)}</code>`;
+      $('apiBadge').textContent = 'Key 检测通过';
+      $('apiBadge').className = 'status-pill ok';
+    } catch (e) {
+      box.className = 'probe-box err';
+      box.innerHTML = `<strong>网络连接失败：</strong>${escapeHtml(e.message)}<br><small>请确认本地浏览器代理已开启且能访问 generativelanguage.googleapis.com。</small>`;
+    }
+  }
+
+  // ---------------- Topics, Echo Cards & Target Bubbles ----------------
+  function getTopicsForMode(mode) {
+    if (!state.topics) return [];
+    return Array.isArray(state.topics[mode]) ? state.topics[mode] : [];
+  }
+
+  function getSelectedTopic() {
+    const list = getTopicsForMode(state.mode);
+    return list.find((t) => t.id === state.selectedTopicId) || list[0] || null;
+  }
+
+  function getEffectiveTopicContext() {
+    const topic = getSelectedTopic();
+    const customExtra = $('customTopicInput') ? $('customTopicInput').value.trim() : '';
+    const baseTitle = topic ? topic.title : 'English Speaking';
+    const baseZh = topic ? (topic.zhTitle || topic.title) : '英语口语练习';
+    if (customExtra) {
+      return {
+        hasCustom: true,
+        customExtra,
+        topic,
+        displayTitle: `${baseZh} · ${customExtra}`,
+        openingPrompt: `Today's PRIMARY topic chosen by the student is "${customExtra}" (under category: ${baseTitle}). After a quick 2-sentence Step 1 Echo Check, immediately focus on "${customExtra}" — DO NOT ask about unrelated preset sub-topics.`,
+        step2TransitionPrompt: `Step 1 Echo Check is complete! Now smoothly transition into Step 2 focusing STRICTLY on the student's chosen topic: "${customExtra}". Keep turns 2-3 short A2+-B1 sentences and end with an open-ended question.`,
+      };
+    }
+    return {
+      hasCustom: false,
+      customExtra: '',
+      topic,
+      displayTitle: baseZh,
+      openingPrompt: `Let's start Step 1 (Echo Check) briefly, then move to today's topic: ${baseTitle}.`,
+      step2TransitionPrompt: `Step 1 Echo Check is complete! Now smoothly transition into Step 2: today's main topic (${baseTitle}). Keep your turns 2-3 sentences and end with a question.`,
+    };
+  }
+
+  function renderCustomTopicBanner() {
+    const banner = $('customTopicOverrideBanner');
+    if (!banner) return;
+    const customExtra = $('customTopicInput') ? $('customTopicInput').value.trim() : '';
+    if (customExtra) {
+      banner.classList.remove('hidden');
+      banner.innerHTML = `🎯 已锁定指定细分话题：<strong>${escapeHtml(customExtra)}</strong>（开聊后 AI 将优先按此话题展开，覆盖默认子任务）`;
+    } else {
+      banner.classList.add('hidden');
+      banner.innerHTML = '';
+    }
+    if (state.isRunning && $('activeTopicLabel')) {
+      $('activeTopicLabel').textContent = getEffectiveTopicContext().displayTitle;
+    }
+  }
+
+  function renderTopicOptions() {
+    const list = getTopicsForMode(state.mode);
+    const sel = $('topicSelect');
+    sel.innerHTML = '';
+    list.forEach((t) => {
+      const opt = document.createElement('option');
+      opt.value = t.id;
+      opt.textContent = t.zhTitle || t.title;
+      sel.appendChild(opt);
+    });
+    state.selectedTopicId = list[0] ? list[0].id : '';
+  }
+
+  function getTopActiveEchoTargets() {
+    const active = state.ledger.filter((item) => item.status !== 'mastered');
+    const rank = { P0: 0, P1: 1, P2: 2 };
+    active.sort((a, b) => (rank[a.priority] ?? 9) - (rank[b.priority] ?? 9) || (b.occurrences || 0) - (a.occurrences || 0));
+    return active.slice(0, 2);
+  }
+
+  function renderEchoAndScaffold() {
+    const echoTargets = getTopActiveEchoTargets();
+    state.activeEchoTargets = echoTargets;
+
+    if ($('step1TimeHint')) {
+      if (state.mode === 'exam') $('step1TimeHint').textContent = '模考直接进入 Part 1';
+      else if (echoTargets.length === 0) $('step1TimeHint').textContent = '无待消灭旧错 · 直接实战';
+      else $('step1TimeHint').textContent = `今日 ${echoTargets.length} 条 · 逐条通关（不限时）`;
+    }
+
+    const echoWrap = $('echoCheckCards');
+    if (echoTargets.length === 0) {
+      echoWrap.innerHTML = '<div class="empty-hint">太棒了！目前没有待消灭的旧错。</div>';
+    } else {
+      echoWrap.innerHTML = echoTargets.map((item) => {
+        const isLit = state.litCues.has(item.targetCue.toLowerCase());
+        return `
+          <div class="echo-card ${isLit ? 'lit' : ''}" data-cue="${escapeHtml(item.targetCue)}">
+            <div class="echo-card-top">
+              <span>[${escapeHtml(item.priority)}] ${escapeHtml(item.title)}</span>
+              <span>${isLit ? '💎 已点亮' : `连对 ${item.cleanStreak || 0}/3`}</span>
+            </div>
+            <div class="echo-examples">
+              <span class="bad">${escapeHtml(item.badExample)}</span>
+              <span class="good">→ ${escapeHtml(item.goodExample)}</span>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    const topic = getSelectedTopic();
+    const area = $('topicScaffoldArea');
+    const cues = new Set(echoTargets.map((t) => t.targetCue));
+
+    if (!topic) {
+      area.innerHTML = '<div class="empty-hint">暂无话题数据</div>';
+      renderTargetBubbles([]);
+      return;
+    }
+
+    if (state.mode === 'modeA') {
+      $('scaffoldHeading').textContent = 'Mode A · 长句骨架与引导任务';
+      (topic.scaffoldConnectors || []).forEach((c) => cues.add(c));
+      area.innerHTML = `
+        <div class="scaffold-box">
+          <strong>${escapeHtml(topic.title)}</strong>
+          <p style="margin:6px 0;">${escapeHtml(topic.starterPrompt)}</p>
+          <div><strong>长句三步公式：</strong>观点 (Point) + 连接词 (<code>because / so that / when</code>) + 细节举例</div>
+        </div>`;
+    } else if (state.mode === 'modeB') {
+      $('scaffoldHeading').textContent = 'Mode B · KET Part 2 五图看图讨论板';
+      ['What about you?', 'Do you agree?', 'more ... than'].forEach((c) => cues.add(c));
+      area.innerHTML = `
+        <div class="scaffold-box" style="margin-bottom:10px;">
+          <strong>搭档开场：</strong>${escapeHtml(topic.partnerPrompt)}
+        </div>
+        <div class="cards-5-grid">
+          ${(topic.cards || []).map((c) => `
+            <div class="ket-card">
+              <div class="ket-card-icon">${escapeHtml(c.icon)}</div>
+              <div class="ket-card-label">${escapeHtml(c.label)}</div>
+              <div class="ket-card-hint">${escapeHtml(c.hint)}</div>
+            </div>`).join('')}
+        </div>`;
+    } else if (state.mode === 'modeC') {
+      $('scaffoldHeading').textContent = 'Mode C · Part 1 快测 & Impact 1 同步';
+      ['because', 'for example', 'so that'].forEach((c) => cues.add(c));
+      area.innerHTML = `
+        <div class="scaffold-box">
+          <strong>热身问答要点：</strong>
+          <ul>${(topic.quickQuestions || []).map((q) => `<li>${escapeHtml(q)}</li>`).join('')}</ul>
+          <div style="margin-top:8px;"><strong>3–4 句拓展题（Tell me something about...）：</strong></div>
+          <ul>${(topic.tellMePrompts || []).map((q) => `<li>${escapeHtml(q)}</li>`).join('')}</ul>
+        </div>`;
+    } else {
+      $('scaffoldHeading').textContent = 'Exam · 全真 9 分钟模考素材';
+      ['because', 'What about you?', 'so that'].forEach((c) => cues.add(c));
+      area.innerHTML = `
+        <div class="scaffold-box" style="margin-bottom:10px;">
+          <strong>Part 1 考官提问清单：</strong>
+          <ul>${(topic.part1Questions || []).map((q) => `<li>${escapeHtml(q)}</li>`).join('')}</ul>
+        </div>
+        <div class="cards-5-grid">
+          ${(topic.cards || []).map((c) => `
+            <div class="ket-card">
+              <div class="ket-card-icon">${escapeHtml(c.icon)}</div>
+              <div class="ket-card-label">${escapeHtml(c.label)}</div>
+              <div class="ket-card-hint">${escapeHtml(c.hint)}</div>
+            </div>`).join('')}
+        </div>`;
+    }
+
+    state.activeCueList = Array.from(cues);
+    renderTargetBubbles(state.activeCueList);
+    renderCustomTopicBanner();
+  }
+
+  function renderTargetBubbles(cues) {
+    const box = $('targetBubbles');
+    box.innerHTML = cues.map((cue) => {
+      const lit = state.litCues.has(cue.toLowerCase());
+      return `<span class="cue-bubble ${lit ? 'lit' : ''}" data-cue="${escapeHtml(cue)}">${lit ? '💎 ' : ''}${escapeHtml(cue)}</span>`;
+    }).join('');
+  }
+
+  function resetPearlStats() {
+    state.diamondCount = 0;
+    state.pearlStats = {
+      echoIdsLit: new Set(),
+      topicCuesLit: new Set(),
+      topicCuePearls: 0,
+      longSentenceCount: 0,
+      questionCount: 0,
+      finishBonus: 0,
+      lastBoyTextNormalized: '',
+    };
+    updatePearlProgressUI();
+  }
+
+  function updatePearlProgressUI() {
+    const ch = getEffectiveCharacter();
+    const count = state.diamondCount;
+    if ($('diamondCount')) $('diamondCount').textContent = String(count);
+    const pct = Math.min(100, Math.round((count / 5) * 100));
+    if ($('pearlProgressFill')) $('pearlProgressFill').style.width = `${pct}%`;
+    if ($('pearlProgressLabel')) {
+      const unitName = ch.id === 'enderman' ? '末影珍珠' : (ch.id === 'nailong' ? '奶龙星星' : '能量徽章');
+      $('pearlProgressLabel').textContent = count >= 5
+        ? `${ch.rewardIcon} 本场${unitName}：${count} 颗（已满 5 颗！继续多拿多转！）`
+        : `${ch.rewardIcon} 本场${unitName}：${count} / 5（集满 5 颗点亮宝箱）`;
+    }
+    if ($('pearlGoalBadge')) {
+      $('pearlGoalBadge').textContent = count > 0 ? `已解锁 ${count} 次课后转盘` : '课后转盘蓄力中';
+    }
+  }
+
+  function awardPearl(reasonText, count = 1) {
+    if (count <= 0) return;
+    state.diamondCount += count;
+    updatePearlProgressUI();
+    state.excitedUntilMs = Date.now() + 2600;
+    const callout = $('coachCallout');
+    if (callout) {
+      callout.textContent = state.diamondCount === 5 ? 'Portal Unlocked! +1' : (reasonText || 'Spot on! +1');
+      callout.classList.remove('hidden');
+      setTimeout(() => callout.classList.add('hidden'), 2400);
+    }
+    setAvatarMood('excited', reasonText || '太棒了！获得奖励能量！');
+    spawnRewardParticles();
+    playRewardChime();
+  }
+
+  function matchesCueText(lowerText, cueStr) {
+    const key = String(cueStr || '').toLowerCase();
+    if (!key) return false;
+    const cleanTokens = key.replace(/\.\.\./g, ' ').split(/[\/\s]+/).filter((t) => t.length >= 2);
+    return key.includes('...') || key.includes('/')
+      ? cleanTokens.some((tok) => lowerText.includes(tok))
+      : lowerText.includes(key);
+  }
+
+  function detectCuesInText(text) {
+    if (!text) return;
+    const lower = text.toLowerCase();
+    let changed = false;
+    let echoAwards = 0;
+
+    // 1. Check active echo targets (up to 2 pearls, 1 per target)
+    state.activeEchoTargets.forEach((item) => {
+      const key = String(item.targetCue || '').toLowerCase();
+      if (!key) return;
+      if (matchesCueText(lower, key)) {
+        if (!state.litCues.has(key)) {
+          state.litCues.add(key);
+          changed = true;
+        }
+        if (!state.pearlStats.echoIdsLit.has(item.id) && state.pearlStats.echoIdsLit.size < 2) {
+          state.pearlStats.echoIdsLit.add(item.id);
+          echoAwards += 1;
+        }
+      }
+    });
+
+    // 2. Check topic scaffold cues (1 pearl per 2 newly lit cues, max 2 pearls)
+    state.activeCueList.forEach((cue) => {
+      const key = cue.toLowerCase();
+      if (state.litCues.has(key)) return;
+      if (matchesCueText(lower, key)) {
+        state.litCues.add(key);
+        changed = true;
+        const isEchoCue = state.activeEchoTargets.some((e) => e.targetCue.toLowerCase() === key);
+        if (!isEchoCue) {
+          state.pearlStats.topicCuesLit.add(key);
+        }
+      }
+    });
+
+    const targetTopicPearls = Math.min(2, Math.floor(state.pearlStats.topicCuesLit.size / 2));
+    const topicDelta = Math.max(0, targetTopicPearls - state.pearlStats.topicCuePearls);
+    if (topicDelta > 0) {
+      state.pearlStats.topicCuePearls = targetTopicPearls;
+    }
+
+    if (changed) {
+      renderTargetBubbles(state.activeCueList);
+      renderEchoAndScaffold();
+    }
+    if (echoAwards > 0) {
+      awardPearl('🎯 消灭今日旧错！+1', echoAwards);
+    } else if (topicDelta > 0) {
+      awardPearl('💎 连接词连亮 2 个！+1', topicDelta);
+    }
+
+    if (
+      state.isRunning &&
+      state.currentStep === 1 &&
+      !state.step2Entered &&
+      state.activeEchoTargets.length > 0 &&
+      state.pearlStats.echoIdsLit.size >= state.activeEchoTargets.length
+    ) {
+      maybeAdvanceToStep2('🎉 今日旧错全部点亮通关！进入 Step 2 主题实战！', false);
+    }
+  }
+
+  function evaluateBoyTurnBonuses(text) {
+    if (!text) return;
+    const norm = text.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
+    if (!norm || norm === state.pearlStats.lastBoyTextNormalized) return;
+    state.pearlStats.lastBoyTextNormalized = norm;
+
+    const words = text.match(/[a-zA-Z]+(?:'[a-zA-Z]+)?/g) || [];
+    const hasConnector = /\b(because|so that|when|if|although|while|before|after|however|unless)\b|\bmore\s+\w+\s+than\b/i.test(text);
+    if (words.length >= 15 && hasConnector && state.pearlStats.longSentenceCount < 3) {
+      state.pearlStats.longSentenceCount += 1;
+      awardPearl('🌟 长句能量连击！+1', 1);
+      return;
+    }
+
+    const hasQuestion = /\?|\b(what about you|how about you|do you|are you|have you|would you|which one do you|can you|right\?)\b/i.test(text);
+    if (hasQuestion && state.pearlStats.questionCount < 1) {
+      state.pearlStats.questionCount += 1;
+      awardPearl('💬 主动互动反问！+1', 1);
+    }
+  }
+
+  // ---------------- Interactive Voice Cabin & 3D Portraits ----------------
+  function getEffectiveCharacter() {
+    if (state.mode === 'exam') return CHARACTERS.examiner;
+    return CHARACTERS[state.character] || CHARACTERS.nailong;
+  }
+
+  function getEffectiveVoiceName() {
+    const v = state.config.voiceName;
+    if (!v || v === 'auto') return getEffectiveCharacter().voiceName;
+    return v;
+  }
+
+  function loadCharacterPortraits(charId, cacheBust = '') {
+    state.portraitLoaded = { idle: false, speaking: false, excited: false };
+    const q = cacheBust ? `?v=${cacheBust}` : '';
+    const map = [
+      ['idle', $('imgIdle')],
+      ['speaking', $('imgSpeaking')],
+      ['excited', $('imgExcited')],
+    ];
+    $('holoFallback').classList.remove('hidden');
+    map.forEach(([mood, img]) => {
+      img.classList.remove('active');
+      img.onload = () => {
+        state.portraitLoaded[mood] = true;
+        if (mood === 'idle') {
+          $('holoFallback').classList.add('hidden');
+          updatePortraitLayer();
+        }
+      };
+      img.onerror = () => {
+        state.portraitLoaded[mood] = false;
+        if (mood === 'idle') $('holoFallback').classList.remove('hidden');
+      };
+      img.src = `/assets/avatars/${charId}/${mood}.jpg${q}`;
+    });
+  }
+
+  function updatePortraitLayer() {
+    const imgIdle = $('imgIdle');
+    const imgSpeak = $('imgSpeaking');
+    const imgExc = $('imgExcited');
+    [imgIdle, imgSpeak, imgExc].forEach((el) => el.classList.remove('active'));
+
+    if (!state.portraitLoaded.idle) return;
+    if ((state.avatarMood === 'excited' || state.avatarMood === 'celebrate') && state.portraitLoaded.excited) {
+      imgExc.classList.add('active');
+    } else if (state.avatarMood === 'speaking' && state.portraitLoaded.speaking) {
+      imgSpeak.classList.add('active');
+    } else {
+      imgIdle.classList.add('active');
+    }
+  }
+
+  async function uploadCustomAvatar(file) {
+    const ch = getEffectiveCharacter();
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = async () => {
+      URL.revokeObjectURL(url);
+      const size = 768;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      const minSide = Math.min(img.width, img.height);
+      const sx = (img.width - minSide) / 2;
+      const sy = (img.height - minSide) / 2;
+      ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+      canvas.toBlob(async (blob) => {
+        if (!blob) return;
+        try {
+          const res = await fetch(`/api/save-avatar?char=${encodeURIComponent(ch.id)}&mood=idle`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'image/jpeg' },
+            body: blob,
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          loadCharacterPortraits(ch.id, String(Date.now()));
+        } catch (err) {
+          alert(`上传立绘失败：${err.message}`);
+        }
+      }, 'image/jpeg', 0.9);
+    };
+    img.src = url;
+  }
+
+  function renderCharacterStage() {
+    const isExam = state.mode === 'exam';
+    $('examCharHint').classList.toggle('hidden', !isExam);
+    document.querySelectorAll('#characterPills .char-pill').forEach((btn) => {
+      const c = btn.dataset.char;
+      const activeId = isExam ? 'examiner' : state.character;
+      btn.classList.toggle('active', c === activeId);
+      btn.disabled = isExam && c !== 'examiner';
+    });
+
+    const ch = getEffectiveCharacter();
+    const stage = $('companionStage');
+    stage.classList.remove('theme-iron', 'theme-hulk', 'theme-nailong', 'theme-enderman', 'theme-examiner');
+    stage.classList.add(`theme-${ch.id}`);
+    $('companionName').textContent = ch.title;
+    $('holoIcon').textContent = ch.icon;
+    $('rewardIcon').textContent = ch.rewardIcon;
+    $('soundToggleBtn').textContent = state.soundEnabled ? '🔔' : '🔕';
+    $('diamondCount').textContent = String(state.diamondCount);
+    loadCharacterPortraits(ch.id);
+    if (!state.isRunning) {
+      setAvatarMood('idle', ch.idleText);
+      drawVoiceWave(0, 0);
+    }
+  }
+
+  function setAvatarMood(mood, text) {
+    state.avatarMood = mood;
+    const stage = $('companionStage');
+    stage.classList.remove('mood-idle', 'mood-listening', 'mood-thinking', 'mood-speaking', 'mood-excited', 'mood-celebrate');
+    stage.classList.add(`mood-${mood}`);
+
+    const labels = {
+      idle: '😊 准备出发',
+      listening: '👂 认真听你讲',
+      thinking: '🤔 思考回应中',
+      speaking: '🗣️ 教练说话中',
+      excited: '🤩 太棒啦！',
+      celebrate: '🏆 通关庆祝！',
+    };
+    $('moodBadge').textContent = labels[mood] || '😊 准备中';
+    if (text) $('companionMoodText').textContent = text;
+    updatePortraitLayer();
+  }
+
+  function drawVoiceWave(aiRms, micRms) {
+    const canvas = $('voiceWaveCanvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    const bars = 28;
+    const gap = 5;
+    const barW = (w - gap * (bars - 1)) / bars;
+    const now = performance.now() * 0.006;
+    const isAi = state.activeAudioSources.length > 0;
+    const isMic = !isAi && micRms > 0.012;
+    const energy = isAi ? Math.min(1, aiRms * 5.2) : (isMic ? Math.min(1, micRms * 6.5) : 0.08);
+    const color = isMic ? '#22c55e' : (isAi ? getEffectiveCharacter().accent : 'rgba(148, 163, 184, 0.45)');
+
+    ctx.fillStyle = color;
+    for (let i = 0; i < bars; i++) {
+      const centerWeight = 1 - Math.abs(i - (bars - 1) / 2) / (bars / 2) * 0.45;
+      const wave = 0.5 + 0.5 * Math.sin(now * 1.4 + i * 0.55);
+      const bh = Math.max(4, Math.min(h - 4, (4 + energy * (h - 8) * (0.45 + 0.55 * wave)) * centerWeight));
+      const x = i * (barW + gap);
+      const y = (h - bh) / 2;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, y, barW, bh, 3);
+      else ctx.rect(x, y, barW, bh);
+      ctx.fill();
+    }
+  }
+
+  function spawnRewardParticles() {
+    const layer = $('rewardBurstLayer');
+    if (!layer) return;
+    const icon = getEffectiveCharacter().rewardIcon || '💎';
+    const offsets = [
+      { left: '22%', top: '30%', tx: '-34px', ty: '-68px' },
+      { left: '50%', top: '20%', tx: '4px', ty: '-82px' },
+      { left: '78%', top: '32%', tx: '34px', ty: '-64px' },
+    ];
+    offsets.forEach((o) => {
+      const span = document.createElement('span');
+      span.className = 'reward-particle';
+      span.textContent = icon;
+      span.style.left = o.left;
+      span.style.top = o.top;
+      span.style.setProperty('--tx', o.tx);
+      span.style.setProperty('--ty', o.ty);
+      layer.appendChild(span);
+      setTimeout(() => span.remove(), 1400);
+    });
+  }
+
+  function playRewardChime() {
+    if (!state.soundEnabled) return;
+    try {
+      const ctx = state.playCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const now = ctx.currentTime;
+      [[1318.5, 0, 0.12], [1975.5, 0.1, 0.18]].forEach(([freq, delay, dur]) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + delay);
+        gain.gain.setValueAtTime(0.06, now + delay);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + delay);
+        osc.stop(now + delay + dur);
+      });
+    } catch {}
+  }
+
+  function triggerExcitedBurst(msgText) {
+    awardPearl(msgText || '太棒了！表达非常地道！', 1);
+  }
+
+  function startAvatarAnimLoop() {
+    stopAvatarAnimLoop();
+    const tick = () => {
+      if (!state.isRunning) return;
+      const now = Date.now();
+      let aiRms = 0;
+
+      if (state.activeAudioSources.length > 0 && state.playAnalyser && state.playAnalyserBuf) {
+        state.playAnalyser.getByteTimeDomainData(state.playAnalyserBuf);
+        let sum = 0;
+        for (let i = 0; i < state.playAnalyserBuf.length; i++) {
+          const v = (state.playAnalyserBuf[i] - 128) / 128;
+          sum += v * v;
+        }
+        aiRms = Math.sqrt(sum / state.playAnalyserBuf.length);
+      }
+
+      drawVoiceWave(aiRms, state.isMuted ? 0 : state.micRms);
+
+      if (now >= state.excitedUntilMs) {
+        if (state.activeAudioSources.length > 0) {
+          if (state.avatarMood !== 'speaking') setAvatarMood('speaking', '认真听教练示范，准备接话哦！');
+        } else if (state.lastSpeechMs > 0 && now - state.lastSpeechMs > 700 && now - state.lastSpeechMs < 4500) {
+          if (state.avatarMood !== 'thinking') setAvatarMood('thinking', '正在想怎么接你的话...');
+        } else if (state.avatarMood !== 'listening' && state.avatarMood !== 'idle') {
+          setAvatarMood('idle', '轮到你开口啦，试着说完整长句！');
+        }
+      }
+
+      state.animFrameId = requestAnimationFrame(tick);
+    };
+    state.animFrameId = requestAnimationFrame(tick);
+  }
+
+  function stopAvatarAnimLoop() {
+    if (state.animFrameId) {
+      cancelAnimationFrame(state.animFrameId);
+      state.animFrameId = null;
+    }
+    state.micRms = 0;
+    drawVoiceWave(0, 0);
+  }
+
+  // ---------------- Custom Image Handling ----------------
+  function handleImageFile(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      const match = dataUrl.match(/^data:(image\/[^;]+);base64,(.+)$/);
+      if (!match) return;
+      state.customImageMime = match[1];
+      state.customImageBase64 = match[2];
+      $('imagePreview').src = dataUrl;
+      $('imagePreviewWrap').classList.remove('hidden');
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function sendCustomImageToLive() {
+    if (!state.customImageBase64) return;
+    if (!state.ws || state.ws.readyState !== WebSocket.OPEN || !state.setupDone) {
+      alert('请先点击「开始 12 分钟训练」连上 AI 后，再发送图片给 AI 看。');
+      return;
+    }
+    state.ws.send(JSON.stringify({
+      realtimeInput: {
+        mediaChunks: [{
+          mimeType: state.customImageMime,
+          data: state.customImageBase64,
+        }],
+      },
+    }));
+    safeSendClientContent(state.ws, {
+      clientContent: {
+        turns: [{
+          role: 'user',
+          parts: [{ text: 'I just showed you a picture on screen. Let us talk about this picture together in our current mode!' }],
+        }],
+        turnComplete: true,
+      },
+    });
+    appendTranscript('system', '[已将图片发送给 AI 教练]');
+  }
+
+  // ---------------- System Instruction Builder ----------------
+  function buildSystemInstruction() {
+    const childEn = state.config.childEnglishName || 'Lucus';
+    const ctx = getEffectiveTopicContext();
+    const topic = ctx.topic;
+    const customExtra = ctx.customExtra;
+    const echoListText = state.activeEchoTargets.length
+      ? state.activeEchoTargets.map((e, idx) =>
+          `   Target ${idx + 1}: "${e.targetCue}" (avoid "${e.badExample}"; encourage "${e.goodExample}")`
+        ).join('\n')
+      : '';
+
+    const step1FlowBlock = (state.mode === 'exam' || state.activeEchoTargets.length === 0)
+      ? `   - Step 1: Warmly greet ${childEn} and begin Step 2 immediately.`
+      : `   - Step 1 (Flexible Echo Check — NO fixed timer; paced by the ${state.activeEchoTargets.length} target(s) below):
+${echoListText}
+     * STRICT STEP 1 PROCEDURE:
+       1) NEVER just say these phrases yourself and skip ahead! You MUST guide ${childEn} to practice them ONE BY ONE.
+       2) Start with Target 1: weave a fun 1-sentence mini-scene related to today's topic, briefly model the phrase, and EXPLICITLY ask ${childEn} to repeat it or make ONE sentence using Target 1. WAIT for his spoken answer.
+       3) After he tries Target 1, praise him (or gently recast if needed), then move to the next target (if any) and EXPLICITLY ask him to repeat or make ONE sentence with that target. WAIT for his answer.
+       4) ONLY after ${childEn} has attempted ALL ${state.activeEchoTargets.length} target(s), celebrate ("Echo Check cleared!") and transition smoothly into Step 2.`;
+
+    const customOverrideBlock = customExtra
+      ? `\nPRIMARY TOPIC OVERRIDE (HIGHEST PRIORITY — STRICTLY FOLLOW THIS):\nThe student specifically chose to talk about: "${customExtra}".\nYOU MUST focus Step 2 strictly on "${customExtra}". IGNORE any default preset starter task below that refers to a different sub-topic (such as base building or redstone) unless ${childEn} brings it up first. Break "${customExtra}" into 3 fun, concrete A2+-B1 discussion angles while guiding him to use connected 3-to-4-sentence answers.\n`
+      : '';
+
+    let modeBlock = '';
+    if (state.mode === 'modeA') {
+      modeBlock = `Mode A (Interest Long-Sentence Builder):
+Category: ${topic ? topic.title : 'General Interest'}${customExtra ? ` | PRIMARY CUSTOM TOPIC: ${customExtra}` : ''}
+${customExtra ? `Focus task: Discuss "${customExtra}" with 3 fun angles (what they do, why they are cool/dangerous, how to interact with them).` : `Starter task: ${topic ? topic.starterPrompt : ''}`}
+${customOverrideBlock}Goal: Guide him to build 3-to-4-sentence connected answers (Point + because/so that/when + detail). Include 1-2 "Tell me something about..." prompts.`;
+    } else if (state.mode === 'modeB') {
+      const cardsDesc = (topic && topic.cards ? topic.cards : []).map((c) => `${c.label} (${c.hint})`).join(', ');
+      modeBlock = `Mode B (KET Part 2 Interactive Buddy):
+Act as a friendly 9-year-old exam partner taking Cambridge KET Part 2 with him.
+Topic: ${topic ? topic.title : 'Discussion'}${customExtra ? ` | Custom focus: ${customExtra}` : ''}
+5 Picture Options on screen: ${cardsDesc}
+Partner prompt: ${topic ? topic.partnerPrompt : ''}
+${customOverrideBlock}Goal: Discuss and compare options back-and-forth. Leave space and gently encourage him to ask YOU questions ("What about you?", "Do you agree?") and agree on the best option. After ~5 minutes, switch briefly to examiner role and ask 2 follow-up questions: ${(topic && topic.examinerFollowUps ? topic.examinerFollowUps : []).join(' / ')}`;
+    } else if (state.mode === 'modeC') {
+      modeBlock = `Mode C (KET Part 1 & Impact 1 Sync):
+Topic: ${topic ? topic.title : 'Everyday KET'}${customExtra ? ` | Custom focus: ${customExtra}` : ''}
+Warm-up questions: ${(topic && topic.quickQuestions ? topic.quickQuestions : []).join(' | ')}
+Extended prompts: ${(topic && topic.tellMePrompts ? topic.tellMePrompts : []).join(' | ')}
+${customOverrideBlock}Goal: Ask crisp KET Part 1 questions, then push him to give 3-4 full sentences on the "Tell me something about..." prompts.`;
+    } else {
+      const cardsDesc = (topic && topic.cards ? topic.cards : []).map((c) => `${c.label} (${c.hint})`).join(', ');
+      modeBlock = `Exam Mode (Cambridge KET 9-Minute Mock Test):
+Be a warm, structured KET examiner (Part 1) and then speaking partner/examiner (Part 2).
+Part 1 questions: ${(topic && topic.part1Questions ? topic.part1Questions : []).join(' | ')}
+Part 2 theme: ${topic ? topic.part2Theme : ''} | Options: ${cardsDesc}
+Part 2 follow-ups: ${(topic && topic.part2FollowUps ? topic.part2FollowUps : []).join(' | ')}`;
+    }
+
+    const rule4Line = state.mode === 'exam'
+      ? `4. EXAMINER NEUTRALITY: Wait patiently when he pauses. NEVER interrupt to lecture or ask him to repeat corrections during the mock exam.`
+      : `4. PACE & MICRO-ECHO COACHING: Wait patiently when he pauses and ALWAYS praise his idea first. If he speaks too fast and his words get jumbled, warmly ask him to slow down a tiny bit ("Awesome idea! Take a breath and slow down a little so I catch every detail!"). For high-frequency core errors (such as "will/can't/let + base verb", "much + comparative", or "stay" vs "still"), at most ONCE every 2-3 turns (NEVER back-to-back!), give a quick, encouraging 1-sentence micro-echo and ask him to say that short corrected phrase once before continuing (save minor slips for Step 3).`;
+
+    const ch = getEffectiveCharacter();
+    return `You are an energetic, warm, expert children's English speaking coach for ${childEn}, a 9-year-old boy (CEFR A2+ transitioning to B1, studying Impact 1, targeting Cambridge KET Distinction 140-150 in May 2027). Always address him ONLY as "${childEn}" in English (NEVER mention any Chinese name or another buddy name).
+His favorite topics: Minecraft, The Avengers, Titanic & ships, cats, hiking, running, cycling.
+${ch.personaPrompt}
+
+HARD RULES (NEVER BREAK THESE):
+1. CEFR VOCABULARY CEILING: Speak ONLY natural, everyday A2+ to B1 English. NEVER use C1/C2 academic or military-jargon words (no words like "concealment", "composure", "structural durability", "acoustic cues").
+2. SHORT TURNS: Speak ONLY 2 to 3 short sentences per turn so ${childEn} does 70%+ of the talking.
+3. NEVER STALL: ALWAYS end EVERY turn (except during final review) with ONE clear, engaging open-ended question (Why / How / Which / What about you?). Never end with only a comment.
+${rule4Line}
+5. LESSON FLOW:
+${step1FlowBlock}
+   - Step 2 (main practice after Step 1 is cleared): Run the main mode below:
+${modeBlock}
+   - Step 3 (when instructed "Time for review"): Stop asking new topic questions and run a time-adaptive ONE-BY-ONE Upgrade Drill over multiple turns:
+     * Practice weaker sentences from today's chat STRICTLY ONE SENTENCE PER TURN (never bundle 2 sentences into one turn; keep each turn to 2-3 short sentences).
+     * Round 1: Give 1 brief specific praise + Upgrade #1 ONLY (quote his original -> give natural B1 upgrade -> ask him to repeat it out loud once) -> STOP and WAIT for ${childEn}.
+     * Subsequent rounds: After he tries the previous upgrade, praise briefly (and if he nailed it quickly, optionally ask for 1 quick variation), then introduce ONLY the next most useful upgrade sentence -> STOP and WAIT. Keep going at his pace; NEVER rush or say goodbye early.
+     * Final Round (when instructed "1 minute left!"): After finishing the current sentence, invite ${childEn} to do a 30-second Golden Retell of his favorite part using 2-3 of the practiced phrases, then wrap up warmly.`;
+  }
+
+  function applyFocusCollapseState() {
+    const trainTab = $('tab-train');
+    const setupWrap = $('setupControlsWrap');
+    const stepperCard = $('stepperCard');
+    const activeBar = $('activeSessionBar');
+    if (!trainTab || !setupWrap || !stepperCard || !activeBar) return;
+
+    if (state.isRunning) {
+      trainTab.classList.add('session-focus');
+      activeBar.classList.remove('hidden');
+      const collapsed = !state.isConfigExpandedInLive;
+      setupWrap.classList.toggle('collapsed-in-live', collapsed);
+      stepperCard.classList.toggle('collapsed-in-live', collapsed);
+      $('toggleConfigBarBtn').textContent = collapsed ? '⚙️ 展开配置' : '🔼 收起配置';
+      syncActiveSessionBar();
+    } else {
+      trainTab.classList.remove('session-focus');
+      activeBar.classList.add('hidden');
+      setupWrap.classList.remove('collapsed-in-live');
+      stepperCard.classList.remove('collapsed-in-live');
+    }
+  }
+
+  function syncActiveSessionBar() {
+    const ch = getEffectiveCharacter();
+    const stepNames = { 1: 'Step 1 · 旧错通关', 2: 'Step 2 · 主题实战', 3: 'Step 3 · 升阶重说', 4: 'Step 4 · 自动打分' };
+    if ($('activeModeLabel')) $('activeModeLabel').textContent = state.mode.toUpperCase();
+    if ($('activeCharLabel')) $('activeCharLabel').textContent = `${ch.icon} ${ch.id === 'enderman' ? '末影人' : (ch.id === 'nailong' ? '奶龙' : (ch.id === 'iron' ? '钢铁侠' : (ch.id === 'hulk' ? '博士浩克' : '标准考官')))}`;
+    if ($('activeTopicLabel')) $('activeTopicLabel').textContent = getEffectiveTopicContext().displayTitle;
+    if ($('activeStepLabel')) $('activeStepLabel').textContent = stepNames[state.currentStep] || 'Step 1';
+    if ($('activeMuteBtn')) $('activeMuteBtn').textContent = state.isMuted ? '🎙️ 恢复麦' : '🔇 静音';
+    [$('pauseBtn'), $('activePauseBtn')].forEach((btn) => {
+      if (!btn) return;
+      btn.textContent = state.isPaused ? '▶️ 继续对话' : '⏸️ 暂停';
+      btn.classList.toggle('btn-success', state.isPaused);
+      btn.classList.toggle('btn-outline', !state.isPaused);
+    });
+  }
+
+  // ---------------- Live Session & WebSocket ----------------
+  async function startSession() {
+    if (!state.config.apiKey) {
+      alert('请先点击右上角「⚙️ 设置与模型」填入 Google AI Studio API Key。');
+      openSettings();
+      return;
+    }
+
+    state.sessionId = makeSessionId();
+    state.sessionStartIso = new Date().toISOString();
+    state.elapsedSec = 0;
+    const skipStep1 = state.mode === 'exam' || state.activeEchoTargets.length === 0;
+    state.currentStep = skipStep1 ? 2 : 1;
+    state.step1BoyTurns = 0;
+    state.step2Entered = skipStep1;
+    state.step3Triggered = false;
+    state.step3WrapSent = false;
+    stopFinishCountdownReminder();
+    state.transcript = [];
+    state.pendingUserText = '';
+    state.pendingAiText = '';
+    state.recordedChunks = [];
+    state.mixedRecordedChunks = [];
+    state.scoringUserChunks = [];
+    state.aiMixQueue = [];
+    state.aiMixQueueOffset = 0;
+    state.hangoverChunks = 0;
+    state.litCues = new Set();
+    state.setupCompatLevel = 0;
+    state.resumptionHandle = '';
+    state.reconnectAttempts = 0;
+    state.isReconnecting = false;
+    state.manualStopping = false;
+    state.goAwayPending = false;
+    state.pendingStageInstruction = '';
+    if (state.stageFlushTimerId) {
+      clearTimeout(state.stageFlushTimerId);
+      state.stageFlushTimerId = null;
+    }
+    state.isConfigExpandedInLive = false;
+    state.isPaused = false;
+    state.isMuted = false;
+    state.audioGateUntilMs = 0;
+    state.aiAudioEndMs = 0;
+    state.reconnectAudioBuffer = [];
+    state.silentKeepaliveCounter = 0;
+    state.sessionIsTrial = Boolean($('trialModeToggle') && $('trialModeToggle').checked);
+    if ($('trialModeToggle')) $('trialModeToggle').disabled = true;
+    $('autosaveStatus').textContent = state.sessionIsTrial ? '🧪 试验模式：本次不记档' : '实时自动存盘已就绪';
+    resetPearlStats();
+    renderCharacterStage();
+
+    $('scoreCardSection').classList.add('hidden');
+    $('scoreCardSection').innerHTML = '';
+    $('transcriptBox').innerHTML = '';
+    $('reconnectBanner').classList.add('hidden');
+    $('manualReconnectBtn').classList.add('hidden');
+    renderEchoAndScaffold();
+    updateStepperUI();
+
+    setConnStatus('connecting', '连接麦克风与 Gemini Live...');
+    try {
+      await initAudioPipeline();
+      await openLiveWebSocket({ compatLevel: 0, isResume: false });
+    } catch (e) {
+      setConnStatus('error', '启动失败');
+      alert(`启动失败：${e.message}`);
+      cleanupRuntime();
+      return;
+    }
+
+    state.isRunning = true;
+    $('startBtn').classList.add('hidden');
+    $('pauseBtn').classList.remove('hidden');
+    $('muteBtn').classList.remove('hidden');
+    $('muteBtn').textContent = '🔇 静音麦克风';
+    $('reviewBtn').classList.remove('hidden');
+    $('finishBtn').classList.remove('hidden');
+    applyFocusCollapseState();
+
+    startAvatarAnimLoop();
+    startTimer();
+  }
+
+  function safeSendClientContent(ws, payload) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    state.audioGateUntilMs = Date.now() + 350;
+    setTimeout(() => {
+      if (ws === state.ws && ws.readyState === WebSocket.OPEN) {
+        try { ws.send(JSON.stringify(payload)); } catch {}
+      }
+    }, 50);
+  }
+
+  async function initAudioPipeline() {
+    state.micStream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    });
+
+    state.captureCtx = new (window.AudioContext || window.webkitAudioContext)();
+    await state.captureCtx.audioWorklet.addModule('/pcm-processor.js');
+    const source = state.captureCtx.createMediaStreamSource(state.micStream);
+    state.workletNode = new AudioWorkletNode(state.captureCtx, 'pcm-processor');
+
+    state.workletNode.port.onmessage = (event) => {
+      const { pcm16, rms } = event.data;
+      if (state.isPaused) {
+        state.micRms = 0;
+        return;
+      }
+
+      const aiPlaying = state.activeAudioSources.length > 0;
+      const inAiEchoTail = aiPlaying || (Date.now() - state.aiAudioEndMs < 250);
+      state.micRms = state.isMuted ? 0 : rms;
+
+      // Continuous two-way mixed recording (mic + AI playback) on an unbroken timeline
+      const aiSamples = pullAiMixSamples(pcm16.length);
+      const mixed = new Int16Array(pcm16.length);
+      for (let i = 0; i < pcm16.length; i++) {
+        const micVal = state.isMuted ? 0 : pcm16[i];
+        const sum = Math.round(micVal + aiSamples[i] * 0.85);
+        mixed[i] = sum > 32767 ? 32767 : (sum < -32768 ? -32768 : sum);
+      }
+      state.mixedRecordedChunks.push(mixed);
+
+      if (state.isMuted) {
+        return;
+      }
+
+      if (rms > 0.014 && !aiPlaying) {
+        state.lastSpeechMs = Date.now();
+        if (Date.now() >= state.excitedUntilMs && state.avatarMood !== 'listening') {
+          setAvatarMood('listening', '正在认真听你说呢...');
+        }
+      }
+
+      // Collect clean child-only active speech + 600ms hangover for Gemini pronunciation scoring
+      if (!inAiEchoTail) {
+        if (rms > 0.008) {
+          state.hangoverChunks = 3;
+        }
+        if (state.hangoverChunks > 0) {
+          state.scoringUserChunks.push(new Int16Array(pcm16));
+          state.hangoverChunks--;
+        }
+      }
+
+      // Half-duplex echo protection: while AI is speaking (or in 250ms tail), only forward loud intentional barge-in
+      if (inAiEchoTail && rms <= 0.065) {
+        return;
+      }
+
+      // If WebSocket is reconnecting, buffer active speech (up to 12s) so no half-sentence is lost
+      if (!state.ws || state.ws.readyState !== WebSocket.OPEN || !state.setupDone) {
+        if (state.isRunning && (rms > 0.01 || state.hangoverChunks > 0)) {
+          state.reconnectAudioBuffer.push(new Int16Array(pcm16));
+          if (state.reconnectAudioBuffer.length > 60) {
+            state.reconnectAudioBuffer.shift();
+          }
+        }
+        return;
+      }
+
+      if (Date.now() < state.audioGateUntilMs) return;
+
+      const isSpeechOrVadTail = rms > 0.01 || state.hangoverChunks > 0 || (Date.now() - state.lastSpeechMs <= 3500);
+      if (!isSpeechOrVadTail) {
+        state.silentKeepaliveCounter = (state.silentKeepaliveCounter + 1) % 3;
+        if (state.silentKeepaliveCounter !== 0) return;
+      } else {
+        state.silentKeepaliveCounter = 0;
+      }
+
+      if (state.ws.bufferedAmount > 65536) {
+        return;
+      }
+
+      const b64 = int16ToBase64(pcm16);
+      state.ws.send(JSON.stringify({
+        realtimeInput: {
+          audio: {
+            mimeType: 'audio/pcm;rate=16000',
+            data: b64,
+          },
+        },
+      }));
+    };
+
+    // Connect through silent gain so AudioWorklet keeps running without loopback echo
+    const zeroGain = state.captureCtx.createGain();
+    zeroGain.gain.value = 0;
+    source.connect(state.workletNode);
+    state.workletNode.connect(zeroGain);
+    zeroGain.connect(state.captureCtx.destination);
+
+    state.playCtx = new (window.AudioContext || window.webkitAudioContext)();
+    state.playAnalyser = state.playCtx.createAnalyser();
+    state.playAnalyser.fftSize = 256;
+    state.playAnalyser.smoothingTimeConstant = 0.55;
+    state.playAnalyserBuf = new Uint8Array(state.playAnalyser.frequencyBinCount);
+    state.playAnalyser.connect(state.playCtx.destination);
+    state.nextPlayTime = state.playCtx.currentTime;
+  }
+
+  function closeActiveWebSocket(code, reason) {
+    const oldWs = state.ws;
+    state.ws = null;
+    if (!oldWs) return;
+    oldWs.onopen = null;
+    oldWs.onmessage = null;
+    oldWs.onerror = null;
+    oldWs.onclose = null;
+    try {
+      if (typeof code === 'number') oldWs.close(code, reason || '');
+      else oldWs.close();
+    } catch {}
+  }
+
+  function openLiveWebSocket({ compatLevel = 0, isResume = false, isFromPause = false } = {}) {
+    return new Promise((resolve, reject) => {
+      closeActiveWebSocket();
+      const url = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(state.config.apiKey)}`;
+      const ws = new WebSocket(url);
+      state.ws = ws;
+      state.setupDone = false;
+      state.setupCompatLevel = compatLevel;
+
+      let settled = false;
+
+      ws.onopen = () => {
+        if (ws !== state.ws) return;
+        const setupPayload = {
+          setup: {
+            model: state.config.liveModel || 'models/gemini-4-live',
+            systemInstruction: {
+              parts: [{ text: buildSystemInstruction() }],
+            },
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: {
+                    voiceName: getEffectiveVoiceName(),
+                  },
+                },
+              },
+            },
+            inputAudioTranscription: {},
+            outputAudioTranscription: {},
+          },
+        };
+
+        if (compatLevel === 0) {
+          setupPayload.setup.sessionResumption = state.resumptionHandle
+            ? { handle: state.resumptionHandle }
+            : {};
+          setupPayload.setup.contextWindowCompression = {
+            slidingWindow: {},
+          };
+        }
+
+        if (compatLevel <= 1) {
+          setupPayload.setup.realtimeInputConfig = {
+            automaticActivityDetection: {
+              disabled: false,
+              silenceDurationMs: Number(state.config.silenceMs) || 1600,
+            },
+          };
+        }
+
+        ws.send(JSON.stringify(setupPayload));
+      };
+
+      ws.onmessage = async (evt) => {
+        if (ws !== state.ws) return;
+        let rawText = '';
+        if (typeof evt.data === 'string') {
+          rawText = evt.data;
+        } else if (evt.data instanceof Blob) {
+          rawText = await evt.data.text();
+        }
+        if (!rawText) return;
+
+        let msg;
+        try {
+          msg = JSON.parse(rawText);
+        } catch {
+          return;
+        }
+
+        if (msg.sessionResumptionUpdate && msg.sessionResumptionUpdate.newHandle && msg.sessionResumptionUpdate.resumable !== false) {
+          state.resumptionHandle = msg.sessionResumptionUpdate.newHandle;
+        }
+
+        if (msg.goAway && state.isRunning && !state.goAwayPending && !state.isReconnecting) {
+          state.goAwayPending = true;
+          appendTranscript('system', '[系统] 即将到达单次长连接时限，正在准备无感切换新通道...');
+          setTimeout(() => {
+            if (state.isRunning && state.goAwayPending && !state.isReconnecting) {
+              performSeamlessReconnect('长连接定时轮换，正在无感续接...');
+            }
+          }, state.activeAudioSources.length > 0 ? 1800 : 200);
+        }
+
+        if (msg.setupComplete !== undefined) {
+          state.setupDone = true;
+          state.isReconnecting = false;
+          state.reconnectAttempts = 0;
+          state.goAwayPending = false;
+          $('reconnectBanner').classList.add('hidden');
+          $('reconnectBanner').classList.remove('paused-mode');
+          $('manualReconnectBtn').classList.add('hidden');
+          setConnStatus('live', '实时语音已连接');
+          if (!settled) {
+            settled = true;
+            resolve();
+          }
+
+          if (!isResume) {
+            const childEn = state.config.childEnglishName || 'Lucus';
+            const ctx = getEffectiveTopicContext();
+            let firstTurnPrompt = `Hi Coach! ${ctx.openingPrompt} Say hello ONLY to ${childEn} and ask the first short question!`;
+            if (state.mode !== 'exam' && state.activeEchoTargets.length > 0) {
+              const first = state.activeEchoTargets[0];
+              const topicHint = ctx.hasCustom ? ctx.customExtra : (ctx.topic ? ctx.topic.title : "today's topic");
+              firstTurnPrompt = `Hi Coach! Say hello ONLY to ${childEn}. Start Step 1 Echo Check with Target 1 ("${first.targetCue}", e.g., "${first.goodExample}") using a fun mini-scene about "${topicHint}", and EXPLICITLY ask ${childEn} to repeat it or make ONE sentence using "${first.targetCue}" right now! Do NOT jump to Step 2 until he has tried all ${state.activeEchoTargets.length} target(s).`;
+            }
+            safeSendClientContent(ws, {
+              clientContent: {
+                turns: [{
+                  role: 'user',
+                  parts: [{ text: firstTurnPrompt }],
+                }],
+                turnComplete: true,
+              },
+            });
+          } else {
+            const bufferedSpeech = state.reconnectAudioBuffer.splice(0);
+            const usedHandle = compatLevel === 0 && Boolean(state.resumptionHandle);
+            const recentLines = state.transcript
+              .filter((m) => m.role === 'boy' || m.role === 'ai')
+              .slice(-6)
+              .map((m) => `${m.role === 'boy' ? (state.config.childEnglishName || 'Lucus') : 'Coach'}: ${m.text}`)
+              .join('\n');
+
+            if (isFromPause) {
+              appendTranscript('system', '▶️ 已恢复对话，倒计时继续！');
+              const resumeText = usedHandle
+                ? `[System]: ${state.config.childEnglishName || 'Lucus'} just returned from a short break. Warmly say "Welcome back!" and continue right where we paused without repeating your previous full turn.`
+                : `[System]: ${state.config.childEnglishName || 'Lucus'} just returned from a short break at Step ${state.currentStep}. Recent context:\n${recentLines || '(just started)'}\nWarmly say "Welcome back!" and ask a natural next question.`;
+              safeSendClientContent(ws, {
+                clientContent: {
+                  turns: [{ role: 'user', parts: [{ text: resumeText }] }],
+                  turnComplete: true,
+                },
+              });
+            } else {
+              appendTranscript('system', bufferedSpeech.length > 0 ? `✅ 网络已恢复，正在补传断连期间的 ${Math.round(bufferedSpeech.length * 0.2)} 秒语音...` : '✅ 网络已自动恢复');
+              if (!usedHandle && recentLines) {
+                // Seed context silently without triggering a duplicate AI speech
+                safeSendClientContent(ws, {
+                  clientContent: {
+                    turns: [{
+                      role: 'user',
+                      parts: [{ text: `[System Context Sync at Step ${state.currentStep}]:\n${recentLines}` }],
+                    }],
+                    turnComplete: false,
+                  },
+                });
+              }
+              if (bufferedSpeech.length > 0) {
+                const startDelay = usedHandle ? 100 : 450;
+                bufferedSpeech.forEach((chunk, idx) => {
+                  setTimeout(() => {
+                    if (ws === state.ws && ws.readyState === WebSocket.OPEN && state.setupDone && !state.isPaused) {
+                      try {
+                        ws.send(JSON.stringify({
+                          realtimeInput: {
+                            audio: {
+                              mimeType: 'audio/pcm;rate=16000',
+                              data: int16ToBase64(chunk),
+                            },
+                          },
+                        }));
+                      } catch {}
+                    }
+                  }, startDelay + idx * 60);
+                });
+              }
+            }
+          }
+          return;
+        }
+
+        handleServerContent(msg);
+      };
+
+      ws.onerror = () => {
+        if (ws !== state.ws) return;
+        if (!settled && compatLevel < 2) {
+          return;
+        }
+        if (!settled) {
+          settled = true;
+          reject(new Error('WebSocket 连接 Google Live API 失败，请检查 Key、模型名称或代理设置。'));
+        }
+      };
+
+      ws.onclose = async (evt) => {
+        if (ws !== state.ws) return;
+        if (!state.setupDone && compatLevel < 2) {
+          const nextLevel = compatLevel + 1;
+          setConnStatus('connecting', `兼容重连中 (级别 ${nextLevel})...`);
+          try {
+            await openLiveWebSocket({ compatLevel: nextLevel, isResume, isFromPause });
+            if (!settled) {
+              settled = true;
+              resolve();
+            }
+          } catch (err) {
+            if (!settled) {
+              settled = true;
+              reject(err);
+            }
+          }
+          return;
+        }
+
+        if (!settled) {
+          settled = true;
+          reject(new Error(`连接关闭 (${evt.code}): ${evt.reason || '请检查网络与模型权限'}`));
+          return;
+        }
+
+        if (state.isRunning && !state.manualStopping && !state.isPaused && !state.isReconnecting) {
+          handleUnexpectedDisconnect(evt.code);
+        }
+      };
+    });
+  }
+
+  function handleUnexpectedDisconnect(code) {
+    commitPendingTurns();
+    setConnStatus('error', `连接波动 (${code})`);
+    $('reconnectBanner').classList.remove('hidden');
+
+    if (state.reconnectAttempts < 5) {
+      state.reconnectAttempts += 1;
+      const attempt = state.reconnectAttempts;
+      const delayMs = [1000, 2000, 3500, 5000, 7000][attempt - 1] || 5000;
+      const msgText = `⚡ 连接意外中断 (code=${code})，正在自动重连（第 ${attempt}/5 次）...`;
+      $('reconnectBannerText').textContent = msgText;
+      $('manualReconnectBtn').classList.add('hidden');
+      appendTranscript('system', msgText);
+      if (state.reconnectTimerId) clearTimeout(state.reconnectTimerId);
+      state.reconnectTimerId = setTimeout(() => {
+        performSeamlessReconnect(`正在第 ${attempt}/5 次重连...`);
+      }, delayMs);
+    } else {
+      const failText = `⚠️ 自动重连 5 次未成功 (code=${code})。请检查代理网络后点右侧重连，或直接结束并打分。`;
+      $('reconnectBannerText').textContent = failText;
+      $('manualReconnectBtn').classList.remove('hidden');
+      appendTranscript('system', failText);
+    }
+  }
+
+  async function performSeamlessReconnect(statusMsg, opts = {}) {
+    if (!state.isRunning || state.manualStopping || state.isPaused) return;
+    state.isReconnecting = true;
+    $('reconnectBanner').classList.remove('hidden');
+    $('reconnectBanner').classList.remove('paused-mode');
+    $('reconnectBannerText').textContent = statusMsg || '🔄 正在重新连接...';
+    $('manualReconnectBtn').classList.add('hidden');
+    setConnStatus('connecting', '自动重连中...');
+
+    closeActiveWebSocket();
+
+    try {
+      await openLiveWebSocket({ compatLevel: 0, isResume: true, isFromPause: Boolean(opts.isFromPause) });
+    } catch (e) {
+      state.isReconnecting = false;
+      if (state.isRunning && !state.manualStopping && !state.isPaused) {
+        handleUnexpectedDisconnect('retry_err');
+      }
+    }
+  }
+
+  function handleServerContent(msg) {
+    const sc = msg.serverContent;
+    if (!sc) return;
+
+    if (sc.interrupted) {
+      flushPlayback();
+    }
+
+    if (sc.inputTranscription && sc.inputTranscription.text) {
+      state.pendingUserText += sc.inputTranscription.text;
+      updateLiveBubble('boy', state.pendingUserText);
+      detectCuesInText(state.pendingUserText);
+    }
+
+    if (sc.outputTranscription && sc.outputTranscription.text) {
+      state.pendingAiText += sc.outputTranscription.text;
+      updateLiveBubble('ai', state.pendingAiText);
+    }
+
+    if (sc.modelTurn && Array.isArray(sc.modelTurn.parts)) {
+      sc.modelTurn.parts.forEach((part) => {
+        if (part.inlineData && part.inlineData.data && String(part.inlineData.mimeType || '').startsWith('audio/pcm')) {
+          playPcm24kBase64(part.inlineData.data);
+        }
+      });
+    }
+
+    if (sc.turnComplete) {
+      commitPendingTurns();
+      schedulePendingStageFlush();
+    }
+  }
+
+  function schedulePendingStageFlush() {
+    if (!state.pendingStageInstruction || state.isPaused) return;
+    if (state.stageFlushTimerId) {
+      clearTimeout(state.stageFlushTimerId);
+      state.stageFlushTimerId = null;
+    }
+    const tick = () => {
+      state.stageFlushTimerId = null;
+      if (!state.pendingStageInstruction || state.isPaused || !state.isRunning) return;
+      if (state.activeAudioSources.length > 0) {
+        state.stageFlushTimerId = setTimeout(tick, 250);
+        return;
+      }
+      const queued = state.pendingStageInstruction;
+      state.pendingStageInstruction = '';
+      state.stageFlushTimerId = setTimeout(() => {
+        state.stageFlushTimerId = null;
+        sendQuietStageTransition(queued);
+      }, 350);
+    };
+    state.stageFlushTimerId = setTimeout(tick, 250);
+  }
+
+  function commitPendingTurns() {
+    let added = false;
+    const finalizedBoyText = state.pendingUserText.trim();
+    if (finalizedBoyText) {
+      state.transcript.push({ role: 'boy', text: finalizedBoyText, t: state.elapsedSec });
+      state.pendingUserText = '';
+      added = true;
+      evaluateBoyTurnBonuses(finalizedBoyText);
+      if (state.currentStep === 1 && !state.step2Entered) {
+        state.step1BoyTurns += 1;
+        if (state.activeEchoTargets.length > 0 && state.step1BoyTurns >= state.activeEchoTargets.length + 2) {
+          maybeAdvanceToStep2('✅ 旧错热身完成，已进入 Step 2 主题实战！', true);
+        }
+      }
+    }
+    if (state.pendingAiText.trim()) {
+      state.transcript.push({ role: 'ai', text: state.pendingAiText.trim(), t: state.elapsedSec });
+      state.pendingAiText = '';
+      added = true;
+    }
+    removeLiveBubbles();
+    if (added) {
+      renderTranscript();
+      autosaveSession();
+    }
+  }
+
+  function updateLiveBubble(role, text) {
+    const box = $('transcriptBox');
+    const id = `live-bubble-${role}`;
+    let el = document.getElementById(id);
+    if (!el) {
+      el = document.createElement('div');
+      el.id = id;
+      el.className = `msg ${role}`;
+      box.appendChild(el);
+    }
+    const label = role === 'boy' ? (state.config.childEnglishName || 'Lucus') : 'AI Coach';
+    el.innerHTML = `<div class="msg-meta">${escapeHtml(label)} · 实时识别中</div><div>${escapeHtml(text)}</div>`;
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function removeLiveBubbles() {
+    ['live-bubble-boy', 'live-bubble-ai'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.remove();
+    });
+  }
+
+  function appendTranscript(role, text) {
+    state.transcript.push({ role, text, t: state.elapsedSec });
+    renderTranscript();
+  }
+
+  function renderTranscript() {
+    const box = $('transcriptBox');
+    box.innerHTML = state.transcript.map((m) => {
+      const cls = m.role === 'boy' ? 'boy' : (m.role === 'system' ? 'system' : 'ai');
+      const label = m.role === 'boy' ? (state.config.childEnglishName || 'Lucus') : (m.role === 'system' ? '系统' : 'AI Coach');
+      return `<div class="msg ${cls}"><div class="msg-meta">${escapeHtml(label)} · ${formatTimeMMSS(m.t || 0)}</div><div>${escapeHtml(m.text)}</div></div>`;
+    }).join('');
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function sendManualNudge() {
+    const input = $('nudgeInput');
+    const text = input.value.trim();
+    if (!text) return;
+    if (!state.ws || state.ws.readyState !== WebSocket.OPEN || !state.setupDone) {
+      alert('当前未在实时语音连接中。');
+      return;
+    }
+    safeSendClientContent(state.ws, {
+      clientContent: {
+        turns: [{ role: 'user', parts: [{ text: `[Parent silent cue to Coach]: ${text}` }] }],
+        turnComplete: true,
+      },
+    });
+    input.value = '';
+    appendTranscript('system', `[家长提示已发送] ${text}`);
+  }
+
+  function togglePause() {
+    if (!state.isRunning) return;
+    if (!state.isPaused) {
+      state.isPaused = true;
+      commitPendingTurns();
+      flushPlayback();
+      state.reconnectAudioBuffer = [];
+      if (state.reconnectTimerId) {
+        clearTimeout(state.reconnectTimerId);
+        state.reconnectTimerId = null;
+      }
+      if (state.stageFlushTimerId) {
+        clearTimeout(state.stageFlushTimerId);
+        state.stageFlushTimerId = null;
+      }
+      closeActiveWebSocket(1000, 'user_paused');
+      state.setupDone = false;
+      $('reconnectBanner').classList.remove('hidden');
+      $('reconnectBanner').classList.add('paused-mode');
+      $('reconnectBannerText').textContent = '☕ 对话已暂停（倒计时已冻结），回来后点「▶️ 继续对话」即可接着聊';
+      $('manualReconnectBtn').classList.add('hidden');
+      setConnStatus('idle', '已暂停休息');
+      setAvatarMood('idle', '☕ 休息暂停中，等你回来接着聊！');
+      appendTranscript('system', '⏸️ 对话已暂停（倒计时已冻结，可放心离开）');
+      syncActiveSessionBar();
+    } else {
+      state.isPaused = false;
+      state.reconnectAttempts = 0;
+      $('reconnectBanner').classList.remove('paused-mode');
+      syncActiveSessionBar();
+      performSeamlessReconnect('▶️ 正在恢复语音连接...', { isFromPause: true });
+    }
+  }
+
+  function toggleMute() {
+    state.isMuted = !state.isMuted;
+    $('muteBtn').textContent = state.isMuted ? '🎙️ 恢复麦克风' : '🔇 静音麦克风';
+    syncActiveSessionBar();
+  }
+
+  // ---------------- Timer & 4-Step State Machine ----------------
+  function startTimer() {
+    stopTimer();
+    $('countdownTimer').textContent = '12:00';
+    if ($('activeCountdown')) $('activeCountdown').textContent = '12:00';
+    state.timerId = setInterval(() => {
+      if (state.isPaused) return;
+      state.elapsedSec++;
+      const remain = Math.max(0, 720 - state.elapsedSec);
+      const formatted = formatTimeMMSS(remain);
+      $('countdownTimer').textContent = formatted;
+      if ($('activeCountdown')) $('activeCountdown').textContent = formatted;
+
+      if (state.elapsedSec === 480 && !state.step3Triggered) {
+        triggerStep3Review(false);
+      } else if (state.elapsedSec === 660 && !state.step3WrapSent) {
+        state.step3WrapSent = true;
+        const childEn = state.config.childEnglishName || 'Lucus';
+        sendQuietStageTransition(
+          `1 minute left! After finishing the current sentence, invite ${childEn} to do a quick 30-second Golden Retell of his favorite part using 2-3 upgraded phrases, then wrap up warmly.`
+        );
+      } else if (remain === 0) {
+        stopTimer();
+        startFinishCountdownReminder();
+      }
+    }, 1000);
+  }
+
+  function maybeAdvanceToStep2(reasonText, notifyAi) {
+    if (state.currentStep !== 1 || state.step2Entered) return;
+    state.currentStep = 2;
+    state.step2Entered = true;
+    updateStepperUI();
+    syncActiveSessionBar();
+    appendTranscript('system', reasonText || '✅ 旧错通关完成，已进入 Step 2 主题实战！');
+    if (notifyAi) {
+      sendQuietStageTransition(getEffectiveTopicContext().step2TransitionPrompt);
+    }
+  }
+
+  function stopTimer() {
+    if (state.timerId) {
+      clearInterval(state.timerId);
+      state.timerId = null;
+    }
+  }
+
+  function startFinishCountdownReminder() {
+    stopFinishCountdownReminder();
+    const overlay = $('finishCountdownOverlay');
+    const numEl = $('finishCountdownNum');
+    const tipEl = $('finishCountdownTip');
+    if (!overlay || !numEl || !tipEl) return;
+
+    state.finishCountdownSec = 10;
+    overlay.classList.remove('hidden', 'done');
+    numEl.textContent = '10';
+    tipEl.textContent = '12 分钟已到，准备收尾并点「结束并打分」';
+    playRewardChime();
+
+    state.finishCountdownTimerId = setInterval(() => {
+      if (!state.isRunning) {
+        stopFinishCountdownReminder();
+        return;
+      }
+      if (state.isPaused) return;
+      state.finishCountdownSec -= 1;
+      if (state.finishCountdownSec > 0) {
+        numEl.textContent = String(state.finishCountdownSec);
+      } else {
+        clearInterval(state.finishCountdownTimerId);
+        state.finishCountdownTimerId = null;
+        overlay.classList.add('done');
+        numEl.textContent = '⏰';
+        tipEl.textContent = '时间到！请点击「结束并打分」查看报告';
+        appendTranscript('system', '⏰ 12 分钟训练已到，可以点击「结束并打分」生成本场报告！');
+        playRewardChime();
+      }
+    }, 1000);
+  }
+
+  function stopFinishCountdownReminder() {
+    if (state.finishCountdownTimerId) {
+      clearInterval(state.finishCountdownTimerId);
+      state.finishCountdownTimerId = null;
+    }
+    state.finishCountdownSec = 0;
+    const overlay = $('finishCountdownOverlay');
+    if (overlay) {
+      overlay.classList.add('hidden');
+      overlay.classList.remove('done');
+    }
+  }
+
+  function updateStepperUI() {
+    document.querySelectorAll('#stepper .step').forEach((el) => {
+      const s = Number(el.dataset.step);
+      el.classList.remove('active', 'done');
+      if (s < state.currentStep) el.classList.add('done');
+      else if (s === state.currentStep) el.classList.add('active');
+    });
+  }
+
+  function sendQuietStageTransition(instruction) {
+    if (
+      state.isPaused ||
+      state.activeAudioSources.length > 0 ||
+      state.pendingUserText.trim().length > 0 ||
+      (Date.now() - state.lastSpeechMs < 2500)
+    ) {
+      state.pendingStageInstruction = instruction;
+      return;
+    }
+    if (state.ws && state.ws.readyState === WebSocket.OPEN && state.setupDone) {
+      safeSendClientContent(state.ws, {
+        clientContent: {
+          turns: [{ role: 'user', parts: [{ text: `[System Stage Update]: ${instruction}` }] }],
+          turnComplete: true,
+        },
+      });
+    }
+  }
+
+  function triggerStep3Review(manual) {
+    state.step3Triggered = true;
+    state.currentStep = 3;
+    updateStepperUI();
+    syncActiveSessionBar();
+    const childEn = state.config.childEnglishName || 'Lucus';
+    sendQuietStageTransition(
+      `Time for review! Stop asking new topic questions. Follow the time-adaptive ONE-BY-ONE Step 3 procedure: give 1 brief praise and present UPGRADE #1 ONLY (do NOT mention Upgrade #2 yet!). Ask ${childEn} to repeat Upgrade #1 out loud, then STOP and wait for him. Continue drilling upgrades one-by-one based on remaining time until you receive the 1-minute wrap-up cue.`
+    );
+    if (manual) {
+      appendTranscript('system', '[已手动切换至 Step 3：逐句升阶重说]');
+    }
+  }
+
+  // ---------------- Audio Utilities (24k Playback + 16k WAV Mix/Encode) ----------------
+  function resample24kTo16k(int16Arr24k) {
+    const outLen = Math.floor((int16Arr24k.length * 2) / 3);
+    if (outLen <= 0) return new Int16Array(0);
+    const out = new Int16Array(outLen);
+    for (let i = 0; i < outLen; i++) {
+      const pos = i * 1.5;
+      const idx = Math.floor(pos);
+      const frac = pos - idx;
+      const s0 = int16Arr24k[idx];
+      const s1 = idx + 1 < int16Arr24k.length ? int16Arr24k[idx + 1] : s0;
+      out[i] = Math.round(s0 * (1 - frac) + s1 * frac);
+    }
+    return out;
+  }
+
+  function pullAiMixSamples(count) {
+    const out = new Int16Array(count);
+    let written = 0;
+    while (written < count && state.aiMixQueue.length > 0) {
+      const head = state.aiMixQueue[0];
+      const avail = head.length - state.aiMixQueueOffset;
+      const take = Math.min(avail, count - written);
+      out.set(head.subarray(state.aiMixQueueOffset, state.aiMixQueueOffset + take), written);
+      written += take;
+      state.aiMixQueueOffset += take;
+      if (state.aiMixQueueOffset >= head.length) {
+        state.aiMixQueue.shift();
+        state.aiMixQueueOffset = 0;
+      }
+    }
+    return out;
+  }
+
+  function playPcm24kBase64(b64) {
+    if (!state.playCtx) return;
+    if (state.playCtx.state === 'suspended') {
+      state.playCtx.resume().catch(() => {});
+    }
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const view = new DataView(bytes.buffer);
+    const samples = bytes.length / 2;
+    const floatBuf = new Float32Array(samples);
+    const int16Buf24k = new Int16Array(samples);
+    for (let i = 0; i < samples; i++) {
+      const sample16 = view.getInt16(i * 2, true);
+      int16Buf24k[i] = sample16;
+      floatBuf[i] = sample16 / 32768;
+    }
+
+    if (state.isRunning && !state.isPaused) {
+      const resampled = resample24kTo16k(int16Buf24k);
+      if (resampled.length > 0) {
+        state.aiMixQueue.push(resampled);
+      }
+    }
+
+    const audioBuffer = state.playCtx.createBuffer(1, samples, 24000);
+    audioBuffer.copyToChannel(floatBuf, 0);
+    const src = state.playCtx.createBufferSource();
+    src.buffer = audioBuffer;
+    src.connect(state.playAnalyser || state.playCtx.destination);
+
+    const now = state.playCtx.currentTime;
+    if (state.nextPlayTime < now) state.nextPlayTime = now + 0.04;
+    src.start(state.nextPlayTime);
+    state.nextPlayTime += audioBuffer.duration;
+
+    state.activeAudioSources.push(src);
+    $('aiSpeakingPill').textContent = 'AI 正在说话...';
+    $('aiSpeakingPill').classList.add('active');
+    src.onended = () => {
+      state.activeAudioSources = state.activeAudioSources.filter((s) => s !== src);
+      if (state.activeAudioSources.length === 0) {
+        state.aiAudioEndMs = Date.now();
+        $('aiSpeakingPill').textContent = '轮到孩子开口';
+        $('aiSpeakingPill').classList.remove('active');
+      }
+    };
+  }
+
+  function flushPlayback() {
+    state.activeAudioSources.forEach((s) => {
+      try { s.stop(); } catch {}
+    });
+    state.activeAudioSources = [];
+    state.aiMixQueue = [];
+    state.aiMixQueueOffset = 0;
+    state.aiAudioEndMs = Date.now();
+    if (state.playCtx) state.nextPlayTime = state.playCtx.currentTime;
+    $('aiSpeakingPill').textContent = '等待中';
+    $('aiSpeakingPill').classList.remove('active');
+  }
+
+  function int16ToBase64(int16Arr) {
+    const bytes = new Uint8Array(int16Arr.buffer, int16Arr.byteOffset, int16Arr.byteLength);
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+
+  function arrayBufferToBase64(buf) {
+    const bytes = new Uint8Array(buf);
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+
+  function encodeWav16k(chunks, sampleRate = 16000) {
+    const totalSamples = chunks.reduce((acc, c) => acc + c.length, 0);
+    if (totalSamples === 0) return null;
+    const dataLen = totalSamples * 2;
+    const buffer = new ArrayBuffer(44 + dataLen);
+    const view = new DataView(buffer);
+
+    const writeStr = (off, str) => {
+      for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+    };
+
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + dataLen, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true); // PCM
+    view.setUint16(20, 1, true);  // linear PCM
+    view.setUint16(22, 1, true);  // mono
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, dataLen, true);
+
+    let offset = 44;
+    chunks.forEach((chunk) => {
+      for (let i = 0; i < chunk.length; i++) {
+        view.setInt16(offset, chunk[i], true);
+        offset += 2;
+      }
+    });
+
+    return new Blob([buffer], { type: 'audio/wav' });
+  }
+
+  function buildScoringWavBlob(userChunks, maxBytes = 6 * 1024 * 1024) {
+    if (!userChunks || userChunks.length === 0) return null;
+    const totalSamples = userChunks.reduce((acc, c) => acc + c.length, 0);
+    if (totalSamples === 0) return null;
+    if (44 + totalSamples * 2 <= maxBytes) {
+      return encodeWav16k(userChunks, 16000);
+    }
+    // Downsample 2:1 to 8kHz so full-session child speech fits well under 6MB
+    const maxSamples = Math.floor((maxBytes - 44) / 2);
+    const dsChunks = userChunks.map((c) => {
+      const len = Math.floor(c.length / 2);
+      const out = new Int16Array(len);
+      for (let i = 0; i < len; i++) {
+        out[i] = Math.round((c[i * 2] + c[i * 2 + 1]) / 2);
+      }
+      return out;
+    });
+    let kept = [];
+    let accSamples = 0;
+    for (let i = dsChunks.length - 1; i >= 0; i--) {
+      if (accSamples + dsChunks[i].length > maxSamples) break;
+      kept.push(dsChunks[i]);
+      accSamples += dsChunks[i].length;
+    }
+    kept.reverse();
+    return encodeWav16k(kept, 8000);
+  }
+
+  function setConnStatus(cls, text) {
+    const el = $('liveConnStatus');
+    el.className = `conn-badge ${cls}`;
+    el.textContent = text;
+  }
+
+  function cleanupRuntime() {
+    state.manualStopping = true;
+    state.isRunning = false;
+    state.isPaused = false;
+    state.isReconnecting = false;
+    state.goAwayPending = false;
+    state.reconnectAudioBuffer = [];
+    state.aiMixQueue = [];
+    state.aiMixQueueOffset = 0;
+    state.audioGateUntilMs = 0;
+    state.aiAudioEndMs = 0;
+    if (state.reconnectTimerId) {
+      clearTimeout(state.reconnectTimerId);
+      state.reconnectTimerId = null;
+    }
+    if (state.stageFlushTimerId) {
+      clearTimeout(state.stageFlushTimerId);
+      state.stageFlushTimerId = null;
+    }
+    stopAvatarAnimLoop();
+    stopTimer();
+    stopFinishCountdownReminder();
+    flushPlayback();
+    closeActiveWebSocket();
+    if (state.workletNode) {
+      try { state.workletNode.disconnect(); } catch {}
+      state.workletNode = null;
+    }
+    if (state.captureCtx) {
+      try { state.captureCtx.close(); } catch {}
+      state.captureCtx = null;
+    }
+    if (state.micStream) {
+      state.micStream.getTracks().forEach((t) => t.stop());
+      state.micStream = null;
+    }
+    if (state.playCtx) {
+      try { state.playCtx.close(); } catch {}
+      state.playCtx = null;
+      state.playAnalyser = null;
+      state.playAnalyserBuf = null;
+    }
+    $('startBtn').classList.remove('hidden');
+    $('pauseBtn').classList.add('hidden');
+    $('muteBtn').classList.add('hidden');
+    $('reviewBtn').classList.add('hidden');
+    $('finishBtn').classList.add('hidden');
+    $('reconnectBanner').classList.add('hidden');
+    $('reconnectBanner').classList.remove('paused-mode');
+    $('manualReconnectBtn').classList.add('hidden');
+    if ($('trialModeToggle')) $('trialModeToggle').disabled = false;
+    applyFocusCollapseState();
+  }
+
+  // ---------------- Autosave, Finish & KET Scoring ----------------
+  function buildSessionObject(extra = {}) {
+    const topic = getSelectedTopic();
+    return {
+      id: state.sessionId,
+      date: todayYMD(),
+      startedAt: state.sessionStartIso,
+      durationSec: state.elapsedSec,
+      mode: state.mode,
+      topicId: topic ? topic.id : '',
+      topicTitle: topic ? (topic.zhTitle || topic.title) : 'Custom Topic',
+      customNote: $('customTopicInput').value.trim(),
+      litCues: Array.from(state.litCues),
+      transcript: state.transcript,
+      ...extra,
+    };
+  }
+
+  async function autosaveSession(extra = {}) {
+    if (state.sessionIsTrial) {
+      $('autosaveStatus').textContent = '🧪 试验模式：本次不记档';
+      return;
+    }
+    if (!state.sessionId) return;
+    try {
+      const payload = buildSessionObject(extra);
+      await apiJson(`/api/autosave?id=${encodeURIComponent(state.sessionId)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload, null, 2),
+      });
+      $('autosaveStatus').textContent = `已实时保存 (${state.transcript.length} 轮)`;
+    } catch (e) {
+      $('autosaveStatus').textContent = `自动保存异常：${e.message}`;
+    }
+  }
+
+  async function finishAndScore() {
+    commitPendingTurns();
+    const mixedChunksCopy = state.mixedRecordedChunks.slice();
+    const scoringChunksCopy = state.scoringUserChunks.slice();
+    cleanupRuntime();
+
+    if (state.sessionIsTrial) {
+      const scoreSec = $('scoreCardSection');
+      scoreSec.classList.remove('hidden');
+      scoreSec.innerHTML = '<div class="empty-hint">🧪 本次为试验模式：已结束对话，未保存对话记录与录音，也未修改错因账本。</div>';
+      setConnStatus('idle', '试验已结束（未记档）');
+      return;
+    }
+
+    state.currentStep = 4;
+    updateStepperUI();
+    setConnStatus('connecting', '正在保存音频并生成 KET 评分...');
+
+    const scoreSec = $('scoreCardSection');
+    scoreSec.classList.remove('hidden');
+    scoreSec.innerHTML = '<div class="empty-hint">正在上传完整对话录音并由考官模型进行 KET 四维评分，请稍候（约 5–10 秒）...</div>';
+
+    let audioFile = '';
+    let fullWavBlob = null;
+    let scoringWavBlob = null;
+    try {
+      fullWavBlob = encodeWav16k(mixedChunksCopy, 16000);
+      if (fullWavBlob && fullWavBlob.size > 100) {
+        const res = await fetch(`/api/save-audio?filename=${encodeURIComponent(state.sessionId + '.wav')}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'audio/wav' },
+          body: fullWavBlob,
+        });
+        const data = await res.json();
+        if (data && data.audioFile) audioFile = data.audioFile;
+      }
+      scoringWavBlob = buildScoringWavBlob(scoringChunksCopy, 6 * 1024 * 1024)
+        || buildScoringWavBlob(mixedChunksCopy, 6 * 1024 * 1024);
+    } catch (e) {
+      console.error('save-audio failed:', e);
+    }
+
+    await autosaveSession({ audioFile });
+
+    const boyLines = state.transcript.filter((m) => m.role === 'boy');
+    if (boyLines.length === 0) {
+      scoreSec.innerHTML = '<div class="empty-hint">本场未检测到孩子有效语音转写，已保存空记录。</div>';
+      setConnStatus('idle', '已结束');
+      return;
+    }
+
+    let evaluation;
+    try {
+      evaluation = await runKetExaminerScoring(scoringWavBlob);
+    } catch (e) {
+      setConnStatus('error', '评分失败');
+      scoreSec.innerHTML = `<div class="probe-box err"><strong>自动评分失败：</strong>${escapeHtml(e.message)}<br>对话逐字稿与音频已安全保存至本地，可检查设置后再试。</div>`;
+      return;
+    }
+
+    // Update error ledger based on examiner evaluation
+    await applyLedgerUpdates(evaluation.ledgerUpdates);
+
+    // Compute & persist end-of-session pearl rewards
+    const finishBonus = boyLines.length >= 3
+      ? 1 + (evaluation.cambridgeScale >= 133 ? 1 : 0) + (evaluation.cambridgeScale >= 140 ? 1 : 0)
+      : 0;
+    if (finishBonus > 0) {
+      state.pearlStats.finishBonus = finishBonus;
+      state.diamondCount += finishBonus;
+      updatePearlProgressUI();
+    }
+    const rewardsSummary = await recordSessionPearls(evaluation.cambridgeScale);
+
+    // Save final session JSON & Markdown report
+    const finalSession = buildSessionObject({ audioFile, evaluation, rewardsSummary });
+    await apiJson(`/api/autosave?id=${encodeURIComponent(state.sessionId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(finalSession, null, 2),
+    });
+
+    const mdReport = buildMarkdownReport(finalSession);
+    await apiJson(`/api/save-report?id=${encodeURIComponent(state.sessionId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/markdown; charset=utf-8' },
+      body: mdReport,
+    });
+
+    await loadSessions();
+    renderScoreCard(scoreSec, finalSession);
+    renderLedgerTab();
+    renderRewardsTab();
+    renderEchoAndScaffold();
+    setAvatarMood('celebrate', `本场模拟分 ${finalSession.evaluation.cambridgeScale} 分（${finalSession.evaluation.grade}），获 ${rewardsSummary.pearlsEarned} 颗奖励！`);
+    spawnRewardParticles();
+    playRewardChime();
+    setConnStatus('idle', '本场已完成并归档');
+  }
+
+  function computeCambridgeScale(scores) {
+    const g = Number(scores.grammarVocab) || 0;
+    const p = Number(scores.pronunciation) || 0;
+    const i = Number(scores.interactive) || 0;
+    const gl = Number(scores.globalAchievement) || 0;
+    const weighted = g + p + i + 2 * gl; // out of 25
+    let scale = 100;
+    let grade = 'A1';
+    if (weighted >= 21.5) {
+      scale = Math.min(150, 140 + Math.round(((weighted - 21.5) / 3.5) * 10));
+      grade = 'Distinction';
+    } else if (weighted >= 18.5) {
+      scale = Math.min(139, 133 + Math.round(((weighted - 18.5) / 3.0) * 6));
+      grade = 'Merit';
+    } else if (weighted >= 15.0) {
+      scale = Math.min(132, 120 + Math.round(((weighted - 15.0) / 3.5) * 12));
+      grade = 'Pass';
+    } else {
+      scale = Math.max(100, Math.round(100 + (weighted / 15.0) * 19));
+      grade = 'A1';
+    }
+    return { scale, grade, weighted };
+  }
+
+  async function runKetExaminerScoring(wavBlob) {
+    const modelName = (state.config.scoringModel || 'gemini-3.8-flash').replace(/^models\//, '');
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(state.config.apiKey)}`;
+
+    const transcriptText = state.transcript
+      .filter((m) => m.role === 'boy' || m.role === 'ai')
+      .map((m) => `[${m.role === 'boy' ? 'Student' : 'Coach'}] ${m.text}`)
+      .join('\n');
+
+    const allActiveLedgerJson = JSON.stringify(
+      state.ledger
+        .filter((x) => x.status !== 'mastered')
+        .map((e) => ({ id: e.id, title: e.title, targetCue: e.targetCue, badExample: e.badExample, goodExample: e.goodExample }))
+    );
+
+    const childEn = state.config.childEnglishName || 'Lucus';
+    const prompt = `You are a certified Cambridge A2 Key for Schools (KET) Speaking Examiner evaluating ${childEn}, a 9-year-old Chinese boy (goal: Distinction / B1, 140-150).
+Mode: ${state.mode}
+Topic: ${getEffectiveTopicContext().displayTitle}
+Existing Active Error Ledger (DO NOT duplicate any of these in newPatterns; map matching errors to targetEvaluations by id): ${allActiveLedgerJson}
+
+Full conversation transcript (note: ASR may occasionally mishear child speech, e.g., "been calm" for "be calm"; if audio is attached, verify pronunciation directly from audio):
+${transcriptText}
+
+Score him strictly and constructively on Cambridge KET 4 criteria (0.0 to 5.0 in 0.5 steps; 4.0-4.5+ is Distinction/B1 range; 3.0-3.5 is Merit; 2.5 is Pass):
+1. grammarVocab
+2. pronunciation (if audio attached, judge real clarity/stress/rhythm; if no audio, judge fluency/connectedness from transcript)
+3. interactive (understanding, expanding answers, asking partner questions in Mode B/Exam)
+4. globalAchievement
+
+IMPORTANT WRITING STYLE FOR ALL CHINESE FEEDBACK:
+Write every Chinese comment in simple, warm, everyday language that a 9-year-old boy and his parents can understand immediately. Avoid heavy grammar jargon (do NOT say "使役动词", "非谓语", "比较级修饰副词"; instead say plain things like "let 后面要直接跟动词原形，比如 let it stay" or "说‘更安全’时用 much safer，不要说 very safer").
+
+Return STRICT JSON matching this exact schema:
+{
+  "scores": {
+    "grammarVocab": 3.5,
+    "pronunciation": 4.0,
+    "interactive": 3.5,
+    "globalAchievement": 3.5
+  },
+  "dimensionFeedback": {
+    "grammarVocab": "大白话简明中文评语 + 引用孩子英文原句证据",
+    "pronunciation": "大白话简明中文评语",
+    "interactive": "大白话简明中文评语 + 引用证据",
+    "globalAchievement": "大白话简明中文综合评语"
+  },
+  "strengths": [
+    "做得好的第1点（简单好懂的中文 + 引号里放孩子原话例子）",
+    "做得好的第2点（简单好懂的中文 + 原话例子）",
+    "做得好的第3点（简单好懂的中文 + 原话例子）"
+  ],
+  "improvements": [
+    {
+      "point": "需要加强的地方（1-3条，表现很好时可以少于3条；大白话说明）",
+      "example": "原句举例（可留空）",
+      "howToFix": "一句话大白话告诉孩子下次怎么说、怎么练"
+    }
+  ],
+  "coachingTipZh": "给小朋友和家长的2-3句简单易懂、具体可落地的英语提升小指导",
+  "praise": "本场最棒的 1 个具体亮点（大白话中文 + 引号内英文原句）",
+  "upgrades": [
+    {
+      "original": "孩子原句1",
+      "upgraded": "B1自然升级句1",
+      "tipZh": "一句话中文点拨为什么这样改"
+    },
+    {
+      "original": "孩子原句2",
+      "upgraded": "B1自然升级句2",
+      "tipZh": "一句话中文点拨"
+    }
+  ],
+  "retellPrompt": {
+    "keywords": ["keyword1", "keyword2", "keyword3"],
+    "starterEn": "One-sentence starter for a 30-second Golden Retell",
+    "tipZh": "给孩子看这3个词用30秒重新讲一遍刚才最精彩的那段"
+  },
+  "ledgerUpdates": {
+    "targetEvaluations": [
+      { "id": "stay_vs_still", "hitCount": 0, "usedCorrectlyCount": 1 }
+    ],
+    "newPatterns": [
+      {
+        "id": "short_snake_id_if_genuinely_new",
+        "priority": "P1",
+        "title": "简短中文错因标题",
+        "description": "一句话说明",
+        "badExample": "原句错处",
+        "goodExample": "正确B1句",
+        "targetCue": "short cue"
+      }
+    ]
+  }
+}
+Keep newPatterns empty [] unless a brand-new high-frequency error appeared that is NOT covered by any item in Existing Active Error Ledger. Limit newPatterns to at most 1 item.`;
+
+    const callScoring = async (attachAudio) => {
+      const parts = [{ text: prompt }];
+      if (attachAudio && wavBlob) {
+        const buf = await wavBlob.arrayBuffer();
+        parts.push({
+          inlineData: {
+            mimeType: 'audio/wav',
+            data: arrayBufferToBase64(buf),
+          },
+        });
+      }
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.2,
+          },
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error((json && json.error && json.error.message) || `HTTP ${res.status}`);
+      }
+      const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      return JSON.parse(rawText);
+    };
+
+    const shouldTryAudio = Boolean(state.config.enableAudioScoring && wavBlob && wavBlob.size <= 7 * 1024 * 1024);
+    let result;
+    let source = 'transcript_only';
+    if (shouldTryAudio) {
+      try {
+        result = await callScoring(true);
+        source = 'audio';
+      } catch (audioErr) {
+        console.warn('Audio scoring failed, falling back to transcript-only:', audioErr);
+        result = await callScoring(false);
+        source = 'transcript_only';
+      }
+    } else {
+      result = await callScoring(false);
+    }
+
+    const { scale, grade } = computeCambridgeScale(result.scores || {});
+    result.cambridgeScale = scale;
+    result.grade = grade;
+    result.pronunciationSource = source;
+    return result;
+  }
+
+  async function applyLedgerUpdates(updates) {
+    if (!updates) return;
+    const today = todayYMD();
+    const evals = Array.isArray(updates.targetEvaluations) ? updates.targetEvaluations : [];
+
+    evals.forEach((ev) => {
+      const item = state.ledger.find((l) => l.id === ev.id);
+      if (!item) return;
+      const hits = Number(ev.hitCount) || 0;
+      const okCount = Number(ev.usedCorrectlyCount) || 0;
+      if (hits > 0) {
+        item.occurrences = (item.occurrences || 0) + hits;
+        item.cleanStreak = 0;
+        item.status = 'active';
+        item.lastSeen = today;
+      } else if (okCount > 0) {
+        item.cleanStreak = (item.cleanStreak || 0) + 1;
+        item.lastSeen = today;
+        if (item.cleanStreak >= 3) {
+          item.status = 'mastered';
+        }
+      }
+    });
+
+    const newItems = Array.isArray(updates.newPatterns) ? updates.newPatterns : [];
+    newItems.slice(0, 1).forEach((np) => {
+      if (!np || !np.id || !np.title) return;
+      if (state.ledger.some((l) => l.id === np.id)) return;
+      state.ledger.unshift({
+        id: np.id,
+        priority: np.priority || 'P1',
+        title: np.title,
+        description: np.description || '',
+        badExample: np.badExample || '',
+        goodExample: np.goodExample || '',
+        targetCue: np.targetCue || '',
+        occurrences: 1,
+        cleanStreak: 0,
+        status: 'active',
+        lastSeen: today,
+      });
+    });
+
+    await saveLedger();
+  }
+
+  async function saveLedger() {
+    await apiJson('/api/ledger', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(state.ledger, null, 2),
+    });
+  }
+
+  function buildMarkdownReport(session) {
+    const ev = session.evaluation;
+    const s = ev.scores || {};
+    const df = ev.dimensionFeedback || {};
+    const lines = [
+      `# KET 口语训练复盘 · ${session.date} (${session.mode})`,
+      '',
+      `- **话题**：${session.topicTitle}${session.customNote ? ` (${session.customNote})` : ''}`,
+      `- **用时**：${formatTimeMMSS(session.durationSec || 0)}`,
+      `- **剑桥模拟分**：**${ev.cambridgeScale} / 150 (${ev.grade})**`,
+      `- **发音评分来源**：${ev.pronunciationSource === 'audio' ? '原声音频实测' : '纯文本转写兜底'}`,
+      `- **四维得分（满分 5.0）**：语法词汇 ${s.grammarVocab} ｜ 发音 ${s.pronunciation} ｜ 互动 ${s.interactive} ｜ 整体达成 ${s.globalAchievement}`,
+      '',
+      '## 一、四维考官诊断',
+      `- **Grammar & Vocabulary (${s.grammarVocab})**：${df.grammarVocab || ''}`,
+      `- **Pronunciation (${s.pronunciation})**：${df.pronunciation || ''}`,
+      `- **Interactive Communication (${s.interactive})**：${df.interactive || ''}`,
+      `- **Global Achievement (${s.globalAchievement})**：${df.globalAchievement || ''}`,
+      '',
+      '## 二、表现亮点与加强建议',
+      ...(Array.isArray(ev.strengths) && ev.strengths.length
+        ? ['### 做得好的地方', ...ev.strengths.map((st, i) => `${i + 1}. ${st}`), '']
+        : [`- **最大亮点**：${ev.praise || ''}`, '']),
+      ...(Array.isArray(ev.improvements) && ev.improvements.length
+        ? ['### 可以加强的地方', ...ev.improvements.map((im, i) => `${i + 1}. **${im.point || ''}**${im.example ? `（原句：${im.example}）` : ''} → ${im.howToFix || ''}`), '']
+        : []),
+      ...(ev.coachingTipZh ? [`### 英语提升小指导`, ev.coachingTipZh, ''] : []),
+      '### 句子升级练习',
+      ...(ev.upgrades || []).flatMap((u, i) => [
+        `- **升级 ${i + 1}**：~~${u.original}~~ → **${u.upgraded}**（${u.tipZh}）`,
+      ]),
+      '',
+      '## 三、完整逐字稿',
+      ...session.transcript.filter((m) => m.role !== 'system').map((m) => `- **${m.role === 'boy' ? (state.config.childEnglishName || 'Lucus') : 'AI Coach'}**：${m.text}`),
+      '',
+    ];
+    return lines.join('\n');
+  }
+
+  function speakEnglishText(text) {
+    if (!text || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'en-US';
+      utter.rate = 0.9;
+      const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+      const enVoice = voices.find((v) => /^en[-_](US|GB)/i.test(v.lang));
+      if (enVoice) utter.voice = enVoice;
+      window.speechSynthesis.speak(utter);
+    } catch {}
+  }
+
+  function renderScoreCard(container, session) {
+    const ev = session.evaluation;
+    if (!ev) {
+      container.innerHTML = '<div class="empty-hint">该场记录尚未生成评分报告。</div>';
+      return;
+    }
+    const s = ev.scores || {};
+    const df = ev.dimensionFeedback || {};
+    const gradeCls = String(ev.grade || '').toLowerCase();
+
+    // Find previous scored session delta
+    const scored = state.sessions.filter((x) => x.evaluation && typeof x.evaluation.cambridgeScale === 'number')
+      .sort((a, b) => String(a.startedAt || a.id).localeCompare(String(b.startedAt || b.id)));
+    const idx = scored.findIndex((x) => x.id === session.id);
+    let deltaHtml = '';
+    if (idx > 0) {
+      const diff = ev.cambridgeScale - scored[idx - 1].evaluation.cambridgeScale;
+      const sign = diff > 0 ? `↑ +${diff}` : (diff < 0 ? `↓ ${diff}` : '→ 持平');
+      deltaHtml = `<span class="tag" style="margin-left:8px;">较上次 ${sign}</span>`;
+    }
+
+    const audioHtml = session.audioFile
+      ? `<div style="margin-top:10px;"><strong style="font-size:12px;">🎙️ 本场完整对话录音回放（AI 教练 + 孩子）：</strong><audio controls src="/audio/${encodeURIComponent(session.audioFile)}" style="width:100%;margin-top:4px;"></audio></div>`
+      : '';
+
+    const sourceTag = ev.pronunciationSource === 'audio'
+      ? '<span class="tag">🔊 发音基于原声音频实测</span>'
+      : '<span class="tag" style="background:var(--amber-soft);color:var(--amber);">📝 发音基于转写文本评估</span>';
+
+    const ch = getEffectiveCharacter();
+    const rs = session.rewardsSummary;
+    const rewardBoxHtml = rs
+      ? `<div class="upgrade-card" style="background:var(--amber-soft);border-color:#fcd34d;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div>
+            <strong>${ch.rewardIcon} 本场收获 ${rs.pearlsEarned} 颗奖励</strong>
+            <span style="font-size:12px;color:var(--muted);margin-left:8px;">(${escapeHtml(rs.breakdownText || '课堂表现奖励')})</span>
+          </div>
+          ${state.rewards.unspunPearls > 0
+            ? `<button type="button" class="btn btn-amber btn-sm score-open-wheel-btn" data-sid="${escapeHtml(session.id)}">🎡 启动幸运转盘（待抽 ${state.rewards.unspunPearls} 颗）</button>`
+            : `<span class="tag">已抽奖 · 本场积分已入库</span>`}
+        </div>`
+      : '';
+
+    container.innerHTML = `
+      ${rewardBoxHtml}
+      <div class="score-hero">
+        <div>
+          <div style="font-size:12px;color:var(--muted);font-weight:700;">剑桥 KET 模拟量表分（目标 140+）</div>
+          <div>
+            <span class="scale-big">${ev.cambridgeScale}</span>
+            <span style="color:var(--muted);font-weight:700;"> / 150</span>
+            ${deltaHtml}
+          </div>
+        </div>
+        <div style="text-align:right;display:grid;gap:6px;justify-items:end;">
+          <span class="grade-badge ${gradeCls}">${escapeHtml(ev.grade)}</span>
+          ${sourceTag}
+        </div>
+      </div>
+
+      <div class="dim-grid">
+        ${[
+          ['Grammar & Vocab', s.grammarVocab, df.grammarVocab],
+          ['Pronunciation', s.pronunciation, df.pronunciation],
+          ['Interactive', s.interactive, df.interactive],
+          ['Global Achievement', s.globalAchievement, df.globalAchievement],
+        ].map(([label, val, note]) => `
+          <div class="dim-card">
+            <div class="dim-top"><span>${label}</span><span>${val} / 5.0</span></div>
+            <div class="dim-bar"><div style="width:${Math.min(100, (Number(val) || 0) * 20)}%;"></div></div>
+            <div class="dim-note">${escapeHtml(note || '')}</div>
+          </div>`).join('')}
+      </div>
+
+      ${Array.isArray(ev.strengths) && ev.strengths.length ? `
+        <div class="upgrade-card" style="background:var(--success-soft);border-color:#a7f3d0;">
+          <strong>🌟 本次表现很棒的 3 个地方：</strong>
+          <ul style="margin:6px 0 0 18px;padding:0;display:grid;gap:4px;">
+            ${ev.strengths.map((st) => `<li>${escapeHtml(st)}</li>`).join('')}
+          </ul>
+        </div>` : `
+        <div class="upgrade-card" style="background:var(--success-soft);border-color:#a7f3d0;">
+          <strong>🌟 本场最大亮点：</strong>${escapeHtml(ev.praise || '')}
+        </div>`}
+
+      ${Array.isArray(ev.improvements) && ev.improvements.length ? `
+        <div class="upgrade-card" style="background:var(--amber-soft);border-color:#fcd34d;">
+          <strong>🎯 下次可以加强的地方：</strong>
+          <ul style="margin:6px 0 0 18px;padding:0;display:grid;gap:6px;">
+            ${ev.improvements.map((im) => `
+              <li>
+                <strong>${escapeHtml(im.point || '')}</strong>
+                ${im.example ? `<span style="color:var(--muted);">（原句：${escapeHtml(im.example)}）</span>` : ''}
+                ${im.howToFix ? `<div style="margin-top:2px;">💡 ${escapeHtml(im.howToFix)}</div>` : ''}
+              </li>`).join('')}
+          </ul>
+        </div>` : ''}
+
+      ${ev.coachingTipZh ? `
+        <div class="upgrade-card" style="background:#eff6ff;border-color:#bfdbfe;">
+          <strong>🧭 给 ${escapeHtml(state.config.childEnglishName || 'Lucus')} 的英语提升小指导：</strong>
+          <div style="margin-top:4px;">${escapeHtml(ev.coachingTipZh)}</div>
+        </div>` : ''}
+
+      ${(ev.upgrades || []).map((u, i) => `
+        <div class="upgrade-card">
+          <div class="upgrade-bad">❌ 原句 ${i + 1}：${escapeHtml(u.original)}</div>
+          <div class="upgrade-good">✅ B1 升级：${escapeHtml(u.upgraded)} <button type="button" class="btn btn-outline btn-sm tts-speak-btn" data-tts="${escapeHtml(u.upgraded)}" style="margin-left:8px;padding:2px 8px;font-size:12px;">🔊 听读</button></div>
+          <div class="upgrade-tip">💡 ${escapeHtml(u.tipZh)}</div>
+        </div>`).join('')}
+
+      ${ev.retellPrompt ? `
+        <div class="retell-box">
+          <strong>🔁 30 秒黄金重说（Golden Retell）：</strong>${escapeHtml(ev.retellPrompt.tipZh || '')}
+          <div style="margin-top:6px;">关键词：${(ev.retellPrompt.keywords || []).map((k) => `<span class="tag" style="margin-right:4px;">${escapeHtml(k)}</span>`).join('')}</div>
+          <div style="margin-top:6px;font-weight:700;">起句支架：${escapeHtml(ev.retellPrompt.starterEn || '')}</div>
+        </div>` : ''}
+      ${audioHtml}
+    `;
+    const wheelBtn = container.querySelector('.score-open-wheel-btn');
+    if (wheelBtn) {
+      wheelBtn.addEventListener('click', () => openWheelModal(wheelBtn.dataset.sid || ''));
+    }
+    container.querySelectorAll('.tts-speak-btn').forEach((btn) => {
+      btn.addEventListener('click', () => speakEnglishText(btn.dataset.tts || ''));
+    });
+  }
+
+  // ---------------- History & Progress Chart ----------------
+  function renderHistoryTab() {
+    const sortedAsc = state.sessions
+      .filter((s) => s.evaluation && typeof s.evaluation.cambridgeScale === 'number')
+      .slice()
+      .sort((a, b) => String(a.startedAt || a.id).localeCompare(String(b.startedAt || b.id)));
+
+    const chartWrap = $('progressChartWrap');
+    if (sortedAsc.length === 0) {
+      chartWrap.innerHTML = '<div class="empty-hint">完成第一场训练并打分后，这里会自动绘制 100–150 分进步曲线。</div>';
+    } else {
+      const w = Math.max(620, sortedAsc.length * 80 + 100);
+      const h = 210;
+      const padL = 46;
+      const padR = 26;
+      const padT = 22;
+      const padB = 34;
+      const innerW = w - padL - padR;
+      const innerH = h - padT - padB;
+      const yFor = (val) => padT + innerH - ((Math.max(100, Math.min(150, val)) - 100) / 50) * innerH;
+      const xFor = (i) => sortedAsc.length === 1 ? padL + innerW / 2 : padL + (i / (sortedAsc.length - 1)) * innerW;
+
+      const y140 = yFor(140);
+      const y133 = yFor(133);
+      const y120 = yFor(120);
+      const points = sortedAsc.map((s, i) => `${xFor(i).toFixed(1)},${yFor(s.evaluation.cambridgeScale).toFixed(1)}`).join(' ');
+
+      chartWrap.innerHTML = `
+        <svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+          <line x1="${padL}" y1="${y140}" x2="${w - padR}" y2="${y140}" stroke="#059669" stroke-width="1.5" stroke-dasharray="6,4" />
+          <text x="${padL + 4}" y="${y140 - 5}" font-size="11" fill="#059669" font-weight="700">140 Distinction 卓越目标线</text>
+          <line x1="${padL}" y1="${y133}" x2="${w - padR}" y2="${y133}" stroke="#94a3b8" stroke-dasharray="3,4" />
+          <text x="6" y="${y133 + 4}" font-size="10" fill="#64748b">133</text>
+          <line x1="${padL}" y1="${y120}" x2="${w - padR}" y2="${y120}" stroke="#cbd5e1" stroke-dasharray="3,4" />
+          <text x="6" y="${y120 + 4}" font-size="10" fill="#64748b">120</text>
+          <text x="6" y="${y140 + 4}" font-size="10" fill="#059669" font-weight="700">140</text>
+          <text x="6" y="${yFor(150) + 4}" font-size="10" fill="#64748b">150</text>
+          <text x="6" y="${yFor(100) + 4}" font-size="10" fill="#64748b">100</text>
+          ${sortedAsc.length > 1 ? `<polyline fill="none" stroke="#2563eb" stroke-width="3" points="${points}" />` : ''}
+          ${sortedAsc.map((s, i) => {
+            const x = xFor(i);
+            const y = yFor(s.evaluation.cambridgeScale);
+            return `
+              <circle cx="${x}" cy="${y}" r="5.5" fill="#2563eb" stroke="#fff" stroke-width="2" />
+              <text x="${x}" y="${y - 10}" text-anchor="middle" font-size="12" font-weight="700" fill="#1e293b">${s.evaluation.cambridgeScale}</text>
+              <text x="${x}" y="${h - 10}" text-anchor="middle" font-size="10" fill="#64748b">${escapeHtml((s.date || '').slice(5))}</text>`;
+          }).join('')}
+        </svg>`;
+    }
+
+    $('sessionCountTag').textContent = `${state.sessions.length} 场`;
+    const listEl = $('sessionList');
+    if (state.sessions.length === 0) {
+      listEl.innerHTML = '<div class="empty-hint">暂无历史练习记录。</div>';
+      return;
+    }
+
+    listEl.innerHTML = state.sessions.map((s) => {
+      const scoreStr = s.evaluation ? `${s.evaluation.cambridgeScale} (${s.evaluation.grade})` : '未评分';
+      const activeCls = s.id === state.selectedHistoryId ? 'active' : '';
+      return `
+        <div class="session-item ${activeCls}" data-id="${escapeHtml(s.id)}">
+          <div class="session-item-top">
+            <span>${escapeHtml(s.topicTitle || s.id)}</span>
+            <span style="color:var(--primary);">${escapeHtml(scoreStr)}</span>
+          </div>
+          <div class="session-item-sub">${escapeHtml(s.date || '')} · ${escapeHtml(s.mode || '')} · ${formatTimeMMSS(s.durationSec || 0)}</div>
+        </div>`;
+    }).join('');
+
+    listEl.querySelectorAll('.session-item').forEach((el) => {
+      el.addEventListener('click', () => {
+        state.selectedHistoryId = el.dataset.id;
+        renderHistoryTab();
+        const found = state.sessions.find((x) => x.id === state.selectedHistoryId);
+        if (found) renderSessionDetail(found);
+      });
+    });
+
+    if (!state.selectedHistoryId && state.sessions[0]) {
+      state.selectedHistoryId = state.sessions[0].id;
+      renderSessionDetail(state.sessions[0]);
+    }
+  }
+
+  function renderSessionDetail(session) {
+    const detail = $('sessionDetail');
+    detail.innerHTML = '<div id="histScoreWrap"></div><h3 style="font-size:14px;margin:16px 0 8px;">完整对话逐字稿</h3><div id="histTranscript" class="transcript-box" style="height:260px;"></div>';
+    renderScoreCard($('histScoreWrap'), session);
+    $('histTranscript').innerHTML = (session.transcript || []).filter((m) => m.role !== 'system').map((m) => {
+      const cls = m.role === 'boy' ? 'boy' : 'ai';
+      const label = m.role === 'boy' ? (state.config.childEnglishName || 'Lucus') : 'AI Coach';
+      return `<div class="msg ${cls}"><div class="msg-meta">${escapeHtml(label)} · ${formatTimeMMSS(m.t || 0)}</div><div>${escapeHtml(m.text)}</div></div>`;
+    }).join('');
+  }
+
+  // ---------------- Ledger Tab ----------------
+  function renderLedgerTab() {
+    const active = state.ledger.filter((x) => x.status !== 'mastered');
+    const mastered = state.ledger.filter((x) => x.status === 'mastered');
+    $('ledgerStats').innerHTML = `
+      <span class="tag" style="background:var(--amber-soft);color:var(--amber);">进行中 ${active.length}</span>
+      <span class="tag" style="background:var(--success-soft);color:var(--success);">已攻克 ${mastered.length}</span>`;
+
+    const renderCard = (item, isMastered) => `
+      <div class="ledger-card ${isMastered ? 'mastered' : ''}">
+        <div class="ledger-card-head">
+          <div>
+            <span class="prio ${escapeHtml(item.priority)}">${escapeHtml(item.priority)}</span>
+            <strong style="font-size:14px;margin-left:6px;">${escapeHtml(item.title)}</strong>
+          </div>
+          <button class="btn btn-outline btn-sm toggle-master-btn" data-id="${escapeHtml(item.id)}">
+            ${isMastered ? '恢复练习' : '标为已攻克'}
+          </button>
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin:6px 0;">${escapeHtml(item.description || '')}</div>
+        <div class="echo-examples">
+          <div class="bad">❌ ${escapeHtml(item.badExample)}</div>
+          <div class="good">✅ ${escapeHtml(item.goodExample)}</div>
+        </div>
+        <div style="font-size:11px;color:var(--muted);margin-top:8px;">
+          目标词：<code>${escapeHtml(item.targetCue)}</code> ｜ 累计出现 ${item.occurrences || 0} 次 ｜ 连续正确 ${item.cleanStreak || 0}/3
+        </div>
+      </div>`;
+
+    $('activeLedgerList').innerHTML = active.length
+      ? active.map((x) => renderCard(x, false)).join('')
+      : '<div class="empty-hint">暂无进行中错因！</div>';
+    $('masteredLedgerList').innerHTML = mastered.length
+      ? mastered.map((x) => renderCard(x, true)).join('')
+      : '<div class="empty-hint">连续 3 场正确后会自动移入这里。</div>';
+
+    document.querySelectorAll('.toggle-master-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const item = state.ledger.find((x) => x.id === btn.dataset.id);
+        if (!item) return;
+        item.status = item.status === 'mastered' ? 'active' : 'mastered';
+        if (item.status === 'active') item.cleanStreak = 0;
+        await saveLedger();
+        renderLedgerTab();
+        renderEchoAndScaffold();
+      });
+    });
+  }
+
+  // ---------------- Rewards, Lucky Wheel & Points Shop ----------------
+  async function loadRewards() {
+    try {
+      const data = await apiJson('/api/rewards');
+      state.rewards = {
+        ...JSON.parse(JSON.stringify(DEFAULT_REWARDS)),
+        ...(data || {}),
+      };
+      if (!state.rewards.byCharacter) state.rewards.byCharacter = { ...DEFAULT_REWARDS.byCharacter };
+      if (!Array.isArray(state.rewards.vouchers) || state.rewards.vouchers.length === 0) {
+        state.rewards.vouchers = JSON.parse(JSON.stringify(DEFAULT_REWARDS.vouchers));
+      }
+      if (!Array.isArray(state.rewards.pointLogs)) state.rewards.pointLogs = [];
+      if (!Array.isArray(state.rewards.redemptions)) state.rewards.redemptions = [];
+    } catch (e) {
+      console.error('loadRewards failed:', e);
+    }
+  }
+
+  async function saveRewards() {
+    await apiJson('/api/rewards', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(state.rewards, null, 2),
+    });
+    updateNavPointsBadge();
+  }
+
+  function updateNavPointsBadge() {
+    if ($('navPointsBadge')) {
+      $('navPointsBadge').textContent = `${state.rewards.pointsBalance || 0} 分`;
+    }
+  }
+
+  function getRankTitle(totalPts) {
+    if (totalPts >= 2000) return 'Lv.5 KET 卓越传奇';
+    if (totalPts >= 1000) return 'Lv.4 复仇者精英';
+    if (totalPts >= 500) return 'Lv.3 末地大师';
+    if (totalPts >= 200) return 'Lv.2 红石工程师';
+    return 'Lv.1 新手探险家';
+  }
+
+  async function recordSessionPearls(cambridgeScale) {
+    const ch = getEffectiveCharacter();
+    const s = state.pearlStats;
+    const totalPearls = state.diamondCount;
+    const parts = [];
+    if (s.echoIdsLit.size > 0) parts.push(`旧错通关 +${s.echoIdsLit.size}`);
+    if (s.topicCuePearls > 0) parts.push(`连接词 +${s.topicCuePearls}`);
+    if (s.longSentenceCount > 0) parts.push(`长句连击 +${s.longSentenceCount}`);
+    if (s.questionCount > 0) parts.push(`主动反问 +${s.questionCount}`);
+    if (s.finishBonus > 0) parts.push(`完赛/高分 +${s.finishBonus}`);
+    const breakdownText = parts.join(' ｜ ') || '基础参与';
+
+    const today = todayYMD();
+    if (state.rewards.lastTrainedDate !== today) {
+      const prev = state.rewards.lastTrainedDate ? new Date(state.rewards.lastTrainedDate + 'T00:00:00') : null;
+      const cur = new Date(today + 'T00:00:00');
+      const diffDays = prev ? Math.round((cur - prev) / 86400000) : 0;
+      state.rewards.streakDays = diffDays === 1 ? (state.rewards.streakDays || 0) + 1 : 1;
+      state.rewards.lastTrainedDate = today;
+    }
+
+    state.rewards.unspunPearls = (state.rewards.unspunPearls || 0) + totalPearls;
+    state.rewards.totalPearlsEarned = (state.rewards.totalPearlsEarned || 0) + totalPearls;
+    state.rewards.byCharacter[ch.id] = (state.rewards.byCharacter[ch.id] || 0) + totalPearls;
+
+    const now = new Date();
+    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    state.rewards.pointLogs.unshift({
+      sessionId: state.sessionId,
+      date: today,
+      time: timeStr,
+      topicTitle: getEffectiveTopicContext().displayTitle,
+      character: ch.id,
+      cambridgeScale,
+      pearlsEarned: totalPearls,
+      breakdownText,
+      spins: [],
+      pointsEarned: 0,
+    });
+
+    await saveRewards();
+    return { pearlsEarned: totalPearls, breakdownText };
+  }
+
+  function renderRewardsTab() {
+    updateNavPointsBadge();
+    const r = state.rewards;
+    if ($('rwBalance')) $('rwBalance').textContent = String(r.pointsBalance || 0);
+    if ($('rwTotalEarned')) $('rwTotalEarned').textContent = String(r.totalPointsEarned || 0);
+    if ($('rwTotalSpent')) $('rwTotalSpent').textContent = String(r.totalPointsSpent || 0);
+    if ($('rwUnspunPearls')) $('rwUnspunPearls').textContent = String(r.unspunPearls || 0);
+    if ($('openWheelFromTabBtn')) $('openWheelFromTabBtn').disabled = false;
+    if ($('rwRankTitle')) $('rwRankTitle').textContent = getRankTitle(r.totalPointsEarned || 0);
+    if ($('rwStreakDays')) $('rwStreakDays').textContent = `连续训练 ${r.streakDays || 0} 天`;
+
+    if ($('rwCharCollection')) {
+      const items = [
+        ['enderman', '🟣 末影珍珠'],
+        ['iron', '💎 战甲核心'],
+        ['hulk', '💚 伽马晶体'],
+        ['nailong', '⭐ 奶龙星星'],
+        ['examiner', '🏆 考官徽章'],
+      ];
+      $('rwCharCollection').innerHTML = items.map(([id, label]) => `
+        <div class="char-collect-card ${state.wheelEmblemChar === id ? 'selected' : ''}" data-char="${id}">
+          <span>${label}</span>
+          <span class="char-collect-num">${(r.byCharacter && r.byCharacter[id]) || 0}</span>
+        </div>`).join('');
+
+      $('rwCharCollection').querySelectorAll('.char-collect-card').forEach((card) => {
+        card.addEventListener('click', () => {
+          state.wheelEmblemChar = card.dataset.char || 'enderman';
+          renderRewardsTab();
+        });
+      });
+    }
+
+    drawWheelOnCanvas($('inlineLuckyWheelCanvas'));
+    updateWheelControls();
+
+    if ($('voucherList')) {
+      const bal = r.pointsBalance || 0;
+      $('voucherList').innerHTML = (r.vouchers || []).map((v) => {
+        const ready = bal >= v.cost;
+        const pct = Math.min(100, Math.round((bal / Math.max(1, v.cost)) * 100));
+        return `
+          <div class="voucher-card ${ready ? 'ready' : ''}">
+            <div class="voucher-head">
+              <span class="voucher-tier">${escapeHtml(v.tier || '奖励')}</span>
+              <span class="voucher-cost">${v.cost} 分</span>
+            </div>
+            <div class="voucher-title">${escapeHtml(v.title)}</div>
+            <div class="voucher-prog-track"><div class="voucher-prog-fill" style="width:${pct}%"></div></div>
+            <div style="font-size:11px;color:var(--muted);">${ready ? '✅ 积分已达标，可以兑换！' : `还差 ${v.cost - bal} 分（已攒 ${pct}%）`}</div>
+            <div class="voucher-actions">
+              <button type="button" class="btn ${ready ? 'btn-success' : 'btn-outline'} btn-sm redeem-voucher-btn" data-vid="${escapeHtml(v.id)}" ${ready ? '' : 'disabled'}>🎁 立即兑换</button>
+              <button type="button" class="btn btn-outline btn-sm del-voucher-btn" data-vid="${escapeHtml(v.id)}" title="删除该奖励项">🗑️</button>
+            </div>
+          </div>`;
+      }).join('');
+
+      $('voucherList').querySelectorAll('.redeem-voucher-btn').forEach((btn) => {
+        btn.addEventListener('click', () => redeemVoucher(btn.dataset.vid));
+      });
+      $('voucherList').querySelectorAll('.del-voucher-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          state.rewards.vouchers = (state.rewards.vouchers || []).filter((x) => x.id !== btn.dataset.vid);
+          await saveRewards();
+          renderRewardsTab();
+        });
+      });
+    }
+
+    if ($('pointLogsList')) {
+      const logs = r.pointLogs || [];
+      $('pointLogsList').innerHTML = logs.length
+        ? logs.map((log) => `
+          <div class="log-row">
+            <div class="log-row-top">
+              <span>${escapeHtml(log.date)} ${escapeHtml(log.time || '')} · ${escapeHtml(log.topicTitle || '')}</span>
+              <span style="color:var(--success);">+${log.pointsEarned || 0} 分</span>
+            </div>
+            <div class="log-row-sub">获得 ${log.pearlsEarned || 0} 颗（${escapeHtml(log.breakdownText || '')}）｜ 转盘：${(log.spins || []).length ? log.spins.map((p) => `${p}分`).join(' / ') : '待抽奖'}</div>
+          </div>`).join('')
+        : '<div class="empty-hint">完成一场正式训练后，这里会自动记录每次赚取的珍珠与转盘积分。</div>';
+    }
+
+    if ($('redemptionLogsList')) {
+      const reds = r.redemptions || [];
+      $('redemptionLogsList').innerHTML = reds.length
+        ? reds.map((rd) => `
+          <div class="log-row">
+            <div class="log-row-top">
+              <span>🎁 ${escapeHtml(rd.title)}</span>
+              <span style="color:var(--danger);">-${rd.cost} 分</span>
+            </div>
+            <div class="log-row-sub">${escapeHtml(rd.date)} ${escapeHtml(rd.time || '')} ｜ 兑换后余额：${rd.balanceAfter} 分</div>
+          </div>`).join('')
+        : '<div class="empty-hint">暂无兑换记录，攒够 300 分就能换第一个小奖励啦！</div>';
+    }
+  }
+
+  async function redeemVoucher(voucherId) {
+    const v = (state.rewards.vouchers || []).find((x) => x.id === voucherId);
+    if (!v) return;
+    if ((state.rewards.pointsBalance || 0) < v.cost) {
+      alert(`积分不足，还差 ${v.cost - (state.rewards.pointsBalance || 0)} 分。`);
+      return;
+    }
+    if (!confirm(`确定消耗 ${v.cost} 积分兑换「${v.title}」吗？`)) return;
+
+    state.rewards.pointsBalance -= v.cost;
+    state.rewards.totalPointsSpent = (state.rewards.totalPointsSpent || 0) + v.cost;
+    const now = new Date();
+    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    state.rewards.redemptions.unshift({
+      date: todayYMD(),
+      time: timeStr,
+      title: v.title,
+      cost: v.cost,
+      balanceAfter: state.rewards.pointsBalance,
+    });
+    await saveRewards();
+    renderRewardsTab();
+    playRewardChime();
+    alert(`🎉 兑换成功！已核销「${v.title}」，当前剩余 ${state.rewards.pointsBalance} 积分。`);
+  }
+
+  function openWheelModal(sessionId) {
+    state.activeWheelSessionId = sessionId || '';
+    $('wheelSpinHistory').innerHTML = '';
+    $('wheelResultText').textContent = '点击下方按钮开始转动幸运转盘，保底 10~50 分！';
+    drawWheelOnCanvas($('luckyWheelCanvas'));
+    updateWheelControls();
+    $('wheelModal').classList.remove('hidden');
+  }
+
+  function closeWheelModal() {
+    if (state.wheelSpinning) return;
+    $('wheelModal').classList.add('hidden');
+    if (state.activeWheelSessionId) {
+      const s = state.sessions.find((x) => x.id === state.activeWheelSessionId);
+      if (s) renderScoreCard($('scoreCardSection'), s);
+    }
+    renderRewardsTab();
+  }
+
+  function updateWheelControls() {
+    const left = state.rewards.unspunPearls || 0;
+    const spinning = state.wheelSpinning;
+    if ($('wheelRemainingPearls')) $('wheelRemainingPearls').textContent = `剩余 ${left} 颗`;
+    if ($('spinOneBtn')) $('spinOneBtn').disabled = left <= 0 || spinning;
+    if ($('spinAllBtn')) $('spinAllBtn').disabled = left <= 0 || spinning;
+    if ($('modalDemoSpinBtn')) $('modalDemoSpinBtn').disabled = spinning;
+
+    if ($('inlineWheelRemaining')) $('inlineWheelRemaining').textContent = `待抽 ${left} 颗`;
+    if ($('inlineSpinOneBtn')) $('inlineSpinOneBtn').disabled = left <= 0 || spinning;
+    if ($('inlineSpinAllBtn')) $('inlineSpinAllBtn').disabled = left <= 0 || spinning;
+    if ($('inlineDemoSpinBtn')) $('inlineDemoSpinBtn').disabled = spinning;
+  }
+
+  function drawWheelOnCanvas(canvas) {
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+    const r = cx - 8;
+    const count = WHEEL_SLICES.length;
+    const arc = (Math.PI * 2) / count;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    WHEEL_SLICES.forEach((slice, i) => {
+      const start = -Math.PI / 2 + i * arc;
+      const end = start + arc;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, r, start, end);
+      ctx.closePath();
+      ctx.fillStyle = slice.color;
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(start + arc / 2);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 16px "Microsoft YaHei", sans-serif';
+      ctx.fillText(slice.label, r - 18, 6);
+      ctx.font = '12px "Microsoft YaHei", sans-serif';
+      ctx.fillText(slice.tier, r - 18, -12);
+      ctx.restore();
+    });
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, 26, 0, Math.PI * 2);
+    ctx.fillStyle = '#0f172a';
+    ctx.fill();
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    const emblem = (CHARACTERS[state.wheelEmblemChar] && CHARACTERS[state.wheelEmblemChar].rewardIcon) || '🟣';
+    ctx.font = '22px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(emblem, cx, cy + 1);
+  }
+
+  function playWheelSpinTicks(durationMs = 3100) {
+    if (!state.soundEnabled) return;
+    try {
+      const ctx = state.playCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const base = ctx.currentTime;
+      const totalTicks = 24;
+      for (let i = 0; i < totalTicks; i++) {
+        const p = i / (totalTicks - 1);
+        const t = (1 - Math.pow(1 - p, 2.5)) * (durationMs / 1000) * 0.94;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(760 + (1 - p) * 320, base + t);
+        gain.gain.setValueAtTime(0.035, base + t);
+        gain.gain.exponentialRampToValueAtTime(0.001, base + t + 0.025);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(base + t);
+        osc.stop(base + t + 0.028);
+      }
+    } catch {}
+  }
+
+  function spawnWheelBurst(layerEl, isJackpot) {
+    if (!layerEl) return;
+    const emblem = (CHARACTERS[state.wheelEmblemChar] && CHARACTERS[state.wheelEmblemChar].rewardIcon) || '🟣';
+    const icons = isJackpot ? ['🎉', '👑', emblem, '✨', '💎', '🌟'] : ['✨', emblem, '⭐'];
+    const total = isJackpot ? 14 : 6;
+    for (let i = 0; i < total; i++) {
+      const span = document.createElement('span');
+      span.className = 'reward-particle';
+      span.textContent = icons[i % icons.length];
+      const angle = (Math.PI * 2 * i) / total;
+      const dist = isJackpot ? 110 + (i % 3) * 28 : 75;
+      span.style.left = '50%';
+      span.style.top = '45%';
+      span.style.setProperty('--tx', `${Math.round(Math.cos(angle) * dist)}px`);
+      span.style.setProperty('--ty', `${Math.round(Math.sin(angle) * dist - 30)}px`);
+      layerEl.appendChild(span);
+      setTimeout(() => span.remove(), 1450);
+    }
+  }
+
+  function pickWeightedSliceIndex() {
+    const totalWeight = WHEEL_SLICES.reduce((acc, s) => acc + s.weight, 0);
+    let rand = Math.random() * totalWeight;
+    for (let i = 0; i < WHEEL_SLICES.length; i++) {
+      rand -= WHEEL_SLICES[i].weight;
+      if (rand <= 0) return i;
+    }
+    return 0;
+  }
+
+  async function applySpinResult(slice) {
+    state.rewards.unspunPearls = Math.max(0, (state.rewards.unspunPearls || 0) - 1);
+    state.rewards.totalPointsEarned = (state.rewards.totalPointsEarned || 0) + slice.points;
+    state.rewards.pointsBalance = (state.rewards.pointsBalance || 0) + slice.points;
+
+    let targetLog = state.activeWheelSessionId
+      ? (state.rewards.pointLogs || []).find((l) => l.sessionId === state.activeWheelSessionId)
+      : (state.rewards.pointLogs || [])[0];
+    if (targetLog) {
+      if (!Array.isArray(targetLog.spins)) targetLog.spins = [];
+      targetLog.spins.push(slice.points);
+      targetLog.pointsEarned = (targetLog.pointsEarned || 0) + slice.points;
+    }
+    await saveRewards();
+  }
+
+  function runWheelSpin({ target = 'inline', isDemo = false } = {}) {
+    if (state.wheelSpinning) return Promise.resolve();
+    if (!isDemo && (state.rewards.unspunPearls || 0) <= 0) return Promise.resolve();
+
+    state.wheelSpinning = true;
+    updateWheelControls();
+
+    const isInline = target === 'inline';
+    const canvas = $(isInline ? 'inlineLuckyWheelCanvas' : 'luckyWheelCanvas');
+    const resultEl = $(isInline ? 'inlineWheelResult' : 'wheelResultText');
+    const historyEl = $(isInline ? 'inlineWheelHistory' : 'wheelSpinHistory');
+    const burstEl = $(isInline ? 'inlineWheelBurst' : 'modalWheelBurst');
+
+    const idx = pickWeightedSliceIndex();
+    const slice = WHEEL_SLICES[idx];
+    const sliceDeg = 360 / WHEEL_SLICES.length;
+    const targetOffsetDeg = 360 - (idx * sliceDeg + sliceDeg / 2);
+    const angleKey = isInline ? 'inlineWheelAngleDeg' : 'wheelAngleDeg';
+    const currentMod = ((state[angleKey] % 360) + 360) % 360;
+    const delta = ((targetOffsetDeg - currentMod + 360) % 360) + 360 * 5;
+    state[angleKey] += delta;
+
+    if (resultEl) resultEl.textContent = isDemo ? '👀 试转演示中...' : '🎡 幸运指针飞转中...';
+    if (canvas) canvas.style.transform = `rotate(${state[angleKey]}deg)`;
+    playWheelSpinTicks(3100);
+
+    return new Promise((resolve) => {
+      setTimeout(async () => {
+        if (isDemo) {
+          if (resultEl) {
+            resultEl.textContent = `👀【试转体验·不记分】指针停在【${slice.tier}】${slice.points} 积分！攒到珍珠即可领分～`;
+          }
+          spawnWheelBurst(burstEl, slice.points >= 30);
+          playRewardChime();
+          state.wheelSpinning = false;
+          updateWheelControls();
+          resolve();
+          return;
+        }
+
+        await applySpinResult(slice);
+        if (resultEl) {
+          resultEl.textContent = `🎉 恭喜抽中【${slice.tier}】+${slice.points} 积分！（当前总余额 ${state.rewards.pointsBalance} 分）`;
+        }
+        if (historyEl) {
+          const pill = document.createElement('span');
+          pill.className = 'tag';
+          pill.textContent = `+${slice.points} 分`;
+          historyEl.appendChild(pill);
+        }
+        spawnWheelBurst(burstEl, slice.points >= 30);
+        playRewardChime();
+        state.wheelSpinning = false;
+        updateWheelControls();
+        renderRewardsTab();
+        resolve();
+      }, 3200);
+    });
+  }
+
+  async function spinWheelAll(target = 'modal') {
+    if (state.wheelSpinning || (state.rewards.unspunPearls || 0) <= 0) return;
+    state.wheelSpinning = true;
+    updateWheelControls();
+
+    const isInline = target === 'inline';
+    const canvas = $(isInline ? 'inlineLuckyWheelCanvas' : 'luckyWheelCanvas');
+    const resultEl = $(isInline ? 'inlineWheelResult' : 'wheelResultText');
+    const historyEl = $(isInline ? 'inlineWheelHistory' : 'wheelSpinHistory');
+    const burstEl = $(isInline ? 'inlineWheelBurst' : 'modalWheelBurst');
+    const angleKey = isInline ? 'inlineWheelAngleDeg' : 'wheelAngleDeg';
+
+    const count = state.rewards.unspunPearls;
+    let totalWon = 0;
+    const results = [];
+    for (let i = 0; i < count; i++) {
+      const idx = pickWeightedSliceIndex();
+      const slice = WHEEL_SLICES[idx];
+      totalWon += slice.points;
+      results.push(slice.points);
+      await applySpinResult(slice);
+    }
+
+    state[angleKey] += 360 * 5;
+    if (resultEl) resultEl.textContent = `⚡ 正在连抽 ${count} 颗...`;
+    if (canvas) canvas.style.transform = `rotate(${state[angleKey]}deg)`;
+    playWheelSpinTicks(2200);
+
+    setTimeout(() => {
+      if (historyEl) {
+        results.forEach((pts) => {
+          const pill = document.createElement('span');
+          pill.className = 'tag';
+          pill.textContent = `+${pts} 分`;
+          historyEl.appendChild(pill);
+        });
+      }
+      if (resultEl) {
+        resultEl.textContent = `⚡ 连抽 ${count} 次共获得 +${totalWon} 积分！（当前总余额 ${state.rewards.pointsBalance} 分）`;
+      }
+      spawnWheelBurst(burstEl, results.some((p) => p >= 30) || totalWon >= 60);
+      playRewardChime();
+      state.wheelSpinning = false;
+      updateWheelControls();
+      renderRewardsTab();
+    }, 2300);
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();
