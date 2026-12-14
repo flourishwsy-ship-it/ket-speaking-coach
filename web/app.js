@@ -141,6 +141,8 @@
     aiAudioEndMs: 0,
     reconnectAudioBuffer: [],
     silentKeepaliveCounter: 0,
+    zeroMicChunks: 0,
+    micWarningShown: false,
     micStream: null,
     captureCtx: null,
     workletNode: null,
@@ -1443,6 +1445,8 @@ ${modeBlock}
     state.aiAudioEndMs = 0;
     state.reconnectAudioBuffer = [];
     state.silentKeepaliveCounter = 0;
+    state.zeroMicChunks = 0;
+    state.micWarningShown = false;
     state.sessionIsTrial = Boolean($('trialModeToggle') && $('trialModeToggle').checked);
     if ($('trialModeToggle')) $('trialModeToggle').disabled = true;
     $('autosaveStatus').textContent = state.sessionIsTrial ? '🧪 试验模式：本次不记档' : '实时自动存盘已就绪';
@@ -1502,6 +1506,9 @@ ${modeBlock}
     });
 
     state.captureCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (state.captureCtx.state === 'suspended') {
+      await state.captureCtx.resume();
+    }
     await state.captureCtx.audioWorklet.addModule('/pcm-processor.js');
     const source = state.captureCtx.createMediaStreamSource(state.micStream);
     state.workletNode = new AudioWorkletNode(state.captureCtx, 'pcm-processor');
@@ -1528,10 +1535,21 @@ ${modeBlock}
       state.mixedRecordedChunks.push(mixed);
 
       if (state.isMuted) {
+        state.zeroMicChunks = 0;
         return;
       }
 
-      if (rms > 0.014 && !aiPlaying) {
+      if (!aiPlaying && rms < 0.0005) {
+        state.zeroMicChunks += 1;
+        if (state.zeroMicChunks >= 25 && !state.micWarningShown) {
+          state.micWarningShown = true;
+          appendTranscript('system', '⚠️ 连续 5 秒未检测到麦克风声音，请检查 Chrome 地址栏麦克风权限或 Windows 默认输入设备！');
+        }
+      } else {
+        state.zeroMicChunks = 0;
+      }
+
+      if (rms > 0.008 && !aiPlaying) {
         state.lastSpeechMs = Date.now();
         if (Date.now() >= state.excitedUntilMs && state.avatarMood !== 'listening') {
           setAvatarMood('listening', '正在认真听你说呢...');
@@ -1540,7 +1558,7 @@ ${modeBlock}
 
       // Collect clean child-only active speech + 600ms hangover for Gemini pronunciation scoring
       if (!inAiEchoTail) {
-        if (rms > 0.008) {
+        if (rms > 0.004) {
           state.hangoverChunks = 3;
         }
         if (state.hangoverChunks > 0) {
@@ -1556,7 +1574,7 @@ ${modeBlock}
 
       // If WebSocket is reconnecting, buffer active speech (up to 12s) so no half-sentence is lost
       if (!state.ws || state.ws.readyState !== WebSocket.OPEN || !state.setupDone) {
-        if (state.isRunning && (rms > 0.01 || state.hangoverChunks > 0)) {
+        if (state.isRunning && (rms > 0.004 || state.hangoverChunks > 0)) {
           state.reconnectAudioBuffer.push(new Int16Array(pcm16));
           if (state.reconnectAudioBuffer.length > 60) {
             state.reconnectAudioBuffer.shift();
@@ -1567,7 +1585,7 @@ ${modeBlock}
 
       if (Date.now() < state.audioGateUntilMs) return;
 
-      const isSpeechOrVadTail = rms > 0.01 || state.hangoverChunks > 0 || (Date.now() - state.lastSpeechMs <= 3500);
+      const isSpeechOrVadTail = rms > 0.004 || state.hangoverChunks > 0 || (Date.now() - state.lastSpeechMs <= 3500);
       if (!isSpeechOrVadTail) {
         state.silentKeepaliveCounter = (state.silentKeepaliveCounter + 1) % 3;
         if (state.silentKeepaliveCounter !== 0) return;
@@ -2401,6 +2419,8 @@ ${modeBlock}
     state.aiMixQueueOffset = 0;
     state.audioGateUntilMs = 0;
     state.aiAudioEndMs = 0;
+    state.zeroMicChunks = 0;
+    state.micWarningShown = false;
     if (state.reconnectTimerId) {
       clearTimeout(state.reconnectTimerId);
       state.reconnectTimerId = null;
