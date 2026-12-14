@@ -1,9 +1,9 @@
 {
-  "version": "1.4.1",
+  "version": "1.5.0",
   "releasedAt": "2026-12-14",
   "repoProvider": "github",
   "repoOwner": "flourishwsy-ship-it",
   "repoName": "ket-speaking-coach",
   "branch": "main",
-  "notes": "修复新电脑首次授权麦克风可能被浏览器挂起的问题，兼容低音量麦克风并增加无输入提示"
+  "notes": "新增 GitHub 私有仓库多电脑自动云同步（积分、错因账本与历史评分）"
 }

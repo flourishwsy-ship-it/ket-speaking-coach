@@ -12,6 +12,9 @@
     childName: '哼哼',
     childEnglishName: 'Lucus',
     enableAudioScoring: true,
+    syncRepo: '',
+    syncToken: '',
+    syncLastUpdatedAt: '',
   };
 
   const CHARACTERS = {
@@ -111,6 +114,7 @@
     isRunning: false,
     isPaused: false,
     isMuted: false,
+    isCloudSyncing: false,
     sessionIsTrial: false,
     isConfigExpandedInLive: false,
     subtitleLargeFont: false,
@@ -244,6 +248,7 @@
     renderRewardsTab();
     updateApiBadge();
     updatePearlProgressUI();
+    mergeAndSyncCloud({ direction: 'both', silent: true });
   }
 
   async function loadConfig() {
@@ -383,6 +388,20 @@
       input.type = isPwd ? 'text' : 'password';
       $('toggleKeyVisBtn').textContent = isPwd ? '隐藏' : '显示';
     });
+    if ($('toggleSyncTokenVisBtn')) {
+      $('toggleSyncTokenVisBtn').addEventListener('click', () => {
+        const input = $('cfgSyncToken');
+        const isPwd = input.type === 'password';
+        input.type = isPwd ? 'text' : 'password';
+        $('toggleSyncTokenVisBtn').textContent = isPwd ? '隐藏' : '显示';
+      });
+    }
+    if ($('manualCloudSyncBtn')) {
+      $('manualCloudSyncBtn').addEventListener('click', async () => {
+        await saveSettingsFromModal();
+        await mergeAndSyncCloud({ direction: 'both', silent: false });
+      });
+    }
     $('cfgSilenceMs').addEventListener('input', (e) => {
       $('silenceValLabel').textContent = `${e.target.value} ms`;
     });
@@ -539,6 +558,8 @@
     $('cfgSilenceMs').value = state.config.silenceMs || 1600;
     $('silenceValLabel').textContent = `${$('cfgSilenceMs').value} ms`;
     $('cfgAudioScoring').checked = state.config.enableAudioScoring !== false;
+    if ($('cfgSyncRepo')) $('cfgSyncRepo').value = state.config.syncRepo || '';
+    if ($('cfgSyncToken')) $('cfgSyncToken').value = state.config.syncToken || '';
 
     const liveSel = $('cfgLiveModelSelect');
     if (liveSel.options.length === 0) {
@@ -582,6 +603,9 @@
       scoringModel: scoreCustom || $('cfgScoringModelSelect').value || DEFAULT_CONFIG.scoringModel,
       silenceMs: Number($('cfgSilenceMs').value) || 1600,
       enableAudioScoring: $('cfgAudioScoring').checked,
+      syncRepo: $('cfgSyncRepo') ? $('cfgSyncRepo').value.trim() : (state.config.syncRepo || ''),
+      syncToken: $('cfgSyncToken') ? $('cfgSyncToken').value.trim() : (state.config.syncToken || ''),
+      syncLastUpdatedAt: state.config.syncLastUpdatedAt || '',
     };
     await apiJson('/api/config', {
       method: 'POST',
@@ -2599,6 +2623,7 @@ ${modeBlock}
     spawnRewardParticles();
     playRewardChime();
     setConnStatus('idle', '本场已完成并归档');
+    stampAndPushCloud();
   }
 
   function computeCambridgeScale(scores) {
@@ -2821,12 +2846,13 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
     await saveLedger();
   }
 
-  async function saveLedger() {
+  async function saveLedger(skipCloudSync = false) {
     await apiJson('/api/ledger', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(state.ledger, null, 2),
     });
+    if (!skipCloudSync) stampAndPushCloud();
   }
 
   function buildMarkdownReport(session) {
@@ -3174,13 +3200,206 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
     }
   }
 
-  async function saveRewards() {
+  async function saveRewards(skipCloudSync = false) {
     await apiJson('/api/rewards', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(state.rewards, null, 2),
     });
     updateNavPointsBadge();
+    if (!skipCloudSync) stampAndPushCloud();
+  }
+
+  // ---------------- GitHub Private Repo Cloud Sync ----------------
+  function utf8ToBase64(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+
+  function base64ToUtf8(b64) {
+    const bin = atob(String(b64 || '').replace(/\s+/g, ''));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder('utf-8').decode(bytes);
+  }
+
+  function getCloudSyncTarget() {
+    const repoStr = String(state.config.syncRepo || '').trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
+    const token = String(state.config.syncToken || '').trim();
+    const parts = repoStr.split('/').filter(Boolean);
+    if (parts.length !== 2 || !token) return null;
+    return {
+      owner: parts[0],
+      repo: parts[1],
+      token,
+      apiUrl: `https://api.github.com/repos/${encodeURIComponent(parts[0])}/${encodeURIComponent(parts[1])}/contents/sync_bundle.json`,
+    };
+  }
+
+  function setCloudSyncStatus(text, isErr = false) {
+    const el = $('cloudSyncStatus');
+    if (!el) return;
+    el.textContent = text;
+    el.style.color = isErr ? '#dc2626' : '#059669';
+  }
+
+  async function persistSyncTimestamp(ts) {
+    state.config.syncLastUpdatedAt = ts;
+    try {
+      await apiJson('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(state.config, null, 2),
+      });
+    } catch {}
+  }
+
+  function stampAndPushCloud() {
+    if (!getCloudSyncTarget()) return;
+    state.config.syncLastUpdatedAt = new Date().toISOString();
+    mergeAndSyncCloud({ direction: 'push', silent: true });
+  }
+
+  async function mergeAndSyncCloud({ direction = 'both', silent = true } = {}) {
+    const target = getCloudSyncTarget();
+    if (!target) {
+      if (!silent) setCloudSyncStatus('请先填写私有仓库名和 Token', true);
+      return;
+    }
+    if (state.isCloudSyncing) return;
+    state.isCloudSyncing = true;
+    if (!silent) setCloudSyncStatus('正在连接 GitHub 同步中...');
+
+    try {
+      const headers = {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${target.token}`,
+        'X-GitHub-Api-Version': '2022-11-28',
+      };
+
+      // 1. Fetch remote sync_bundle.json
+      let remoteExists = false;
+      let remoteSha = '';
+      let remoteBundle = null;
+      const getRes = await fetch(`${target.apiUrl}?t=${Date.now()}`, { headers, cache: 'no-store' });
+      if (getRes.status === 200) {
+        const meta = await getRes.json();
+        remoteExists = true;
+        remoteSha = meta.sha || '';
+        if (meta.content) {
+          remoteBundle = JSON.parse(base64ToUtf8(meta.content));
+        }
+      } else if (getRes.status !== 404) {
+        const errJson = await getRes.json().catch(() => ({}));
+        throw new Error(errJson.message || `HTTP ${getRes.status}`);
+      }
+
+      let pulledAnything = false;
+      let needPush = !remoteExists || direction === 'push';
+
+      if (remoteBundle && typeof remoteBundle === 'object') {
+        const remoteSessions = Array.isArray(remoteBundle.sessions) ? remoteBundle.sessions : [];
+        const localMap = new Map(state.sessions.map((s) => [s.id, s]));
+        const remoteMap = new Map(remoteSessions.map((s) => [s.id, s]));
+
+        // Merge sessions by id union (prefer scored session if one lacks evaluation)
+        for (const rs of remoteSessions) {
+          if (!rs || !rs.id) continue;
+          const ls = localMap.get(rs.id);
+          if (!ls || (!ls.evaluation && rs.evaluation)) {
+            await apiJson(`/api/autosave?id=${encodeURIComponent(rs.id)}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(rs, null, 2),
+            });
+            localMap.set(rs.id, rs);
+            pulledAnything = true;
+          }
+        }
+        for (const ls of state.sessions) {
+          if (!ls || !ls.id) continue;
+          const rs = remoteMap.get(ls.id);
+          if (!rs || (!rs.evaluation && ls.evaluation)) {
+            needPush = true;
+          }
+        }
+        if (pulledAnything) {
+          state.sessions = Array.from(localMap.values()).sort((a, b) =>
+            String(b.startedAt || b.id).localeCompare(String(a.startedAt || a.id))
+          );
+        }
+
+        // Compare updatedAt for rewards & error_ledger
+        const rTs = String(remoteBundle.updatedAt || '');
+        const lTs = String(state.config.syncLastUpdatedAt || '');
+        if (direction !== 'push' && rTs && rTs > lTs) {
+          if (remoteBundle.rewards && typeof remoteBundle.rewards === 'object') {
+            state.rewards = remoteBundle.rewards;
+            await saveRewards(true);
+            pulledAnything = true;
+          }
+          if (Array.isArray(remoteBundle.ledger)) {
+            state.ledger = remoteBundle.ledger;
+            await saveLedger(true);
+            pulledAnything = true;
+          }
+          await persistSyncTimestamp(rTs);
+        } else if (lTs && (!rTs || lTs > rTs)) {
+          needPush = true;
+        }
+      }
+
+      if (pulledAnything) {
+        renderLedgerTab();
+        renderHistoryTab();
+        renderRewardsTab();
+        renderEchoAndScaffold();
+        updatePearlProgressUI();
+      }
+
+      if (needPush) {
+        const nowIso = new Date().toISOString();
+        const bundle = {
+          version: 1,
+          updatedAt: nowIso,
+          rewards: state.rewards,
+          ledger: state.ledger,
+          sessions: state.sessions,
+        };
+        const putBody = {
+          message: `Sync KET data (${nowIso})`,
+          content: utf8ToBase64(JSON.stringify(bundle)),
+        };
+        if (remoteSha) putBody.sha = remoteSha;
+
+        const putRes = await fetch(target.apiUrl, {
+          method: 'PUT',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify(putBody),
+        });
+        if (!putRes.ok) {
+          const errJson = await putRes.json().catch(() => ({}));
+          throw new Error(errJson.message || `HTTP ${putRes.status}`);
+        }
+        await persistSyncTimestamp(nowIso);
+      }
+
+      if (!silent) {
+        setCloudSyncStatus(`✅ 同步成功！(${state.sessions.length} 场记录 · ${state.rewards.pointsBalance || 0} 分)`);
+      }
+    } catch (e) {
+      console.warn('Cloud sync failed:', e);
+      if (!silent) {
+        setCloudSyncStatus(`同步失败：${e.message}`, true);
+      }
+    } finally {
+      state.isCloudSyncing = false;
+    }
   }
 
   function updateNavPointsBadge() {
