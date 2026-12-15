@@ -1,9 +1,9 @@
 {
-  "version": "1.5.0",
-  "releasedAt": "2026-12-14",
+  "version": "1.5.1",
+  "releasedAt": "2026-12-15",
   "repoProvider": "github",
   "repoOwner": "flourishwsy-ship-it",
   "repoName": "ket-speaking-coach",
   "branch": "main",
-  "notes": "新增 GitHub 私有仓库多电脑自动云同步（积分、错因账本与历史评分）"
+  "notes": "修复课程结束时连续保存导致的云同步漏推问题，确保每次打分完赛完整同步至私有仓库"
 }

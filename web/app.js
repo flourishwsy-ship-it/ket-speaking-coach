@@ -115,6 +115,7 @@
     isPaused: false,
     isMuted: false,
     isCloudSyncing: false,
+    cloudSyncQueued: false,
     sessionIsTrial: false,
     isConfigExpandedInLive: false,
     subtitleLargeFont: false,
@@ -3271,7 +3272,10 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
       if (!silent) setCloudSyncStatus('请先填写私有仓库名和 Token', true);
       return;
     }
-    if (state.isCloudSyncing) return;
+    if (state.isCloudSyncing) {
+      if (direction === 'push') state.cloudSyncQueued = true;
+      return;
+    }
     state.isCloudSyncing = true;
     if (!silent) setCloudSyncStatus('正在连接 GitHub 同步中...');
 
@@ -3399,6 +3403,10 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
       }
     } finally {
       state.isCloudSyncing = false;
+      if (state.cloudSyncQueued) {
+        state.cloudSyncQueued = false;
+        mergeAndSyncCloud({ direction: 'push', silent: true });
+      }
     }
   }
 
