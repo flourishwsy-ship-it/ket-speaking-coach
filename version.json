@@ -1,9 +1,9 @@
 {
-  "version": "1.5.1",
-  "releasedAt": "2026-12-15",
+  "version": "1.6.0",
+  "releasedAt": "2026-12-17",
   "repoProvider": "github",
   "repoOwner": "flourishwsy-ship-it",
   "repoName": "ket-speaking-coach",
   "branch": "main",
-  "notes": "修复课程结束时连续保存导致的云同步漏推问题，确保每次打分完赛完整同步至私有仓库"
+  "notes": "Cloud Run 正式版：手机端一屏化适配、12kHz->64k MP3 录音云端存储与下载、扩充官方大纲 KET/Impact 1 题库与 AI 现出新题、30 秒黄金复述赢珍珠、一键复制家长战报"
 }

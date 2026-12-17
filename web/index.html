@@ -3,8 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="KET口语教练" />
+  <meta name="theme-color" content="#2563eb" />
   <title>哼哼 KET 口语教练 · 卓越冲刺</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v=v160" />
 </head>
 <body>
   <header class="topbar">
@@ -24,6 +27,9 @@
     </nav>
 
     <div class="topbar-actions">
+      <span id="cloudUserBadge" class="status-pill ok hidden"></span>
+      <button id="cloudDriveBtn" type="button" class="btn btn-outline btn-sm hidden">📁 连接网盘录音</button>
+      <button id="cloudLogoutBtn" type="button" class="btn btn-outline btn-sm hidden">退出登录</button>
       <span id="apiBadge" class="status-pill warn">未配置 Key</span>
       <button id="openSettingsBtn" class="btn btn-outline">⚙️ 设置与模型</button>
     </div>
@@ -96,6 +102,7 @@
               <span>今日话题</span>
               <select id="topicSelect"></select>
             </label>
+            <button id="aiGenTopicBtn" type="button" class="btn btn-outline btn-sm" title="按剑桥 KET 官方格式现出一套新题">🎲 AI 现出新题</button>
             <label class="field-inline flex-1">
               <span>指定细分话题（填了优先聊这个）</span>
               <input id="customTopicInput" type="text" placeholder="例如：我的世界：生物讲解 / 泰坦尼克号救生艇 / 今天学校趣事" />
@@ -489,13 +496,14 @@
         <button id="closeSettingsBtn" class="icon-btn" aria-label="关闭">✕</button>
       </div>
       <div class="modal-body">
-        <label class="form-field">
+        <label id="cfgApiKeyGroup" class="form-field">
           <span>Google AI Studio API Key（仅保存在本机 config.local.json）</span>
           <div class="key-row">
             <input id="cfgApiKey" type="password" placeholder="粘贴 AIza... 开头的 Key" />
             <button id="toggleKeyVisBtn" type="button" class="btn btn-outline btn-sm">显示</button>
           </div>
         </label>
+        <div id="cloudKeyNotice" class="probe-box ok hidden">☁️ API Key 已由云端后台安全托管，网页端不保存明文密钥。</div>
 
         <div class="form-grid-2">
           <label class="form-field">
@@ -545,22 +553,24 @@
           <span>课后打分时附上孩子原声音频（实测真实发音并纠偏语音误识；若遇免费层限流会自动降级纯文本评分）</span>
         </label>
 
-        <hr style="border:none;border-top:1px solid var(--border);margin:8px 0;" />
-        <div style="font-weight:700;font-size:13px;">☁️ 多电脑云同步（GitHub 私有仓库，可选）</div>
-        <label class="form-field">
-          <span>私有数据仓库（格式：用户名/仓库名）</span>
-          <input id="cfgSyncRepo" type="text" placeholder="例如 flourishwsy-ship-it/ket-speaking-data" />
-        </label>
-        <label class="form-field">
-          <span>同步专用 Token（仅限该私有仓库，保存在本机 config.local.json）</span>
-          <div class="key-row">
-            <input id="cfgSyncToken" type="password" placeholder="粘贴 github_pat_...（不填则仅本地保存）" />
-            <button id="toggleSyncTokenVisBtn" type="button" class="btn btn-outline btn-sm">显示</button>
+        <div id="githubSyncGroup">
+          <hr style="border:none;border-top:1px solid var(--border);margin:8px 0;" />
+          <div style="font-weight:700;font-size:13px;">☁️ 多电脑云同步（GitHub 私有仓库，可选）</div>
+          <label class="form-field">
+            <span>私有数据仓库（格式：用户名/仓库名）</span>
+            <input id="cfgSyncRepo" type="text" placeholder="例如 flourishwsy-ship-it/ket-speaking-data" />
+          </label>
+          <label class="form-field">
+            <span>同步专用 Token（仅限该私有仓库，保存在本机 config.local.json）</span>
+            <div class="key-row">
+              <input id="cfgSyncToken" type="password" placeholder="粘贴 github_pat_...（不填则仅本地保存）" />
+              <button id="toggleSyncTokenVisBtn" type="button" class="btn btn-outline btn-sm">显示</button>
+            </div>
+          </label>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <button id="manualCloudSyncBtn" type="button" class="btn btn-outline btn-sm">☁️ 立即双向同步</button>
+            <span id="cloudSyncStatus" style="font-size:12px;color:var(--muted);"></span>
           </div>
-        </label>
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <button id="manualCloudSyncBtn" type="button" class="btn btn-outline btn-sm">☁️ 立即双向同步</button>
-          <span id="cloudSyncStatus" style="font-size:12px;color:var(--muted);"></span>
         </div>
 
         <div id="probeStatusBox" class="probe-box hidden"></div>
@@ -572,6 +582,30 @@
     </div>
   </div>
 
-  <script src="/app.js"></script>
+  <!-- Cloud Auth Modal (shown only in Cloud Run mode when unauthenticated) -->
+  <div id="cloudAuthModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card cloud-auth-card">
+      <div class="modal-header">
+        <h2>🔐 哼哼 KET 口语教练 · 云端登录</h2>
+      </div>
+      <div class="modal-body">
+        <p class="subtitle" style="margin:0;">登录后即可在手机、iPad 与电脑间实时同步积分、错因账本与练习记录。</p>
+        <div id="googleSignInWrap" class="hidden">
+          <div id="googleSignInBtn"></div>
+          <div class="cloud-auth-divider">或使用家庭口令登录</div>
+        </div>
+        <form id="cloudPasscodeForm" class="form-field">
+          <span>家庭访问口令</span>
+          <div class="key-row">
+            <input id="cloudPasscodeInput" type="password" placeholder="输入家庭口令" autocomplete="current-password" />
+            <button type="submit" class="btn btn-primary">登录</button>
+          </div>
+        </form>
+        <div id="cloudAuthError" class="probe-box err hidden"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js?v=v160"></script>
 </body>
 </html>

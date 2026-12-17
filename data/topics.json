@@ -36,6 +36,20 @@
       "scaffoldConnectors": ["when", "went", "more exciting than", "so that", "stay safe"]
     },
     {
+      "id": "space_robots",
+      "title": "Future Space Station & Helper Robots",
+      "zhTitle": "未来太空站与智能机器人",
+      "starterPrompt": "Imagine living on a space station with a helper robot. What jobs would the robot do and why would you need it?",
+      "scaffoldConnectors": ["so that", "because", "if", "more useful than", "for example"]
+    },
+    {
+      "id": "school_sports_day",
+      "title": "School Sports Day & Teamwork",
+      "zhTitle": "校园运动会与团队挑战",
+      "starterPrompt": "Describe an exciting race or team game at school and explain how your team worked together to do well.",
+      "scaffoldConnectors": ["when", "because", "although", "faster than", "so that"]
+    },
+    {
       "id": "custom_free",
       "title": "Custom Free Topic",
       "zhTitle": "✨ 自由自定义话题（按右侧输入框聊）",
@@ -128,13 +142,132 @@
         "What makes a school lesson interesting for you?",
         "Which subject do you think is harder than the others? Why?"
       ]
+    },
+    {
+      "id": "food_places",
+      "title": "Different Ways & Places to Eat",
+      "zhTitle": "KET Part 2 · 饮食与就餐方式（官方高频）",
+      "partnerPrompt": "Here are five different ways to have a meal. Which ones do you like, and why?",
+      "cards": [
+        { "icon": "🍔", "label": "Fast food restaurant", "hint": "tasty / quick / unhealthy" },
+        { "icon": "🥗", "label": "Fresh fruit & salad", "hint": "healthy / light / vitamins" },
+        { "icon": "🍲", "label": "Home-cooked dinner", "hint": "warm / family / delicious" },
+        { "icon": "🧺", "label": "Picnic in the park", "hint": "outdoor / sunshine / fun" },
+        { "icon": "🍽️", "label": "Nice sit-down restaurant", "hint": "special / slow / expensive" }
+      ],
+      "examinerFollowUps": [
+        "Do you prefer eating at home with your family or eating out? Why?",
+        "What is your favorite healthy meal after school?"
+      ]
+    },
+    {
+      "id": "clothes_occasions",
+      "title": "Clothes for Different Occasions",
+      "zhTitle": "KET Part 2 · 不同场合的穿着（官方高频）",
+      "partnerPrompt": "Do you like wearing these different types of clothes? Let's talk about when we wear them!",
+      "cards": [
+        { "icon": "👟", "label": "Sports T-shirt & shorts", "hint": "comfortable / running / cool" },
+        { "icon": "🧥", "label": "Warm winter coat & scarf", "hint": "snowy / cozy / heavy" },
+        { "icon": "👔", "label": "School uniform", "hint": "neat / same / easy morning" },
+        { "icon": "🎩", "label": "Smart party outfit", "hint": "special / formal / tight" },
+        { "icon": "🥾", "label": "Hiking jacket & boots", "hint": "waterproof / safe / outdoor" }
+      ],
+      "examinerFollowUps": [
+        "Do you prefer comfortable clothes or smart clothes? Why?",
+        "What clothes do you usually pack for a weekend trip?"
+      ]
+    },
+    {
+      "id": "weather_seasons",
+      "title": "Weather & Favorite Seasons",
+      "zhTitle": "KET Part 2 · 天气与四季活动（官方高频）",
+      "partnerPrompt": "Here are five different kinds of weather. Which weather do you enjoy the most and why?",
+      "cards": [
+        { "icon": "☀️", "label": "Sunny beach day", "hint": "swimming / bright / too hot" },
+        { "icon": "❄️", "label": "Snowy winter day", "hint": "snowman / freezing / exciting" },
+        { "icon": "🌧️", "label": "Rainy day indoors", "hint": "reading / Lego / wet outside" },
+        { "icon": "🍃", "label": "Cool windy autumn", "hint": "hiking / leaves / fresh air" },
+        { "icon": "🌸", "label": "Warm spring morning", "hint": "flowers / cycling / not too hot" }
+      ],
+      "examinerFollowUps": [
+        "What do you like doing when it rains on the weekend?",
+        "Which season is the best for outdoor sports in your city?"
+      ]
+    },
+    {
+      "id": "places_to_live",
+      "title": "Different Places to Live",
+      "zhTitle": "KET Part 2 · 理想居住环境（官方高频）",
+      "partnerPrompt": "Would you like to live in any of these places? Let's compare what is good and bad about each one!",
+      "cards": [
+        { "icon": "🏙️", "label": "Modern city apartment", "hint": "convenient / metro / noisy" },
+        { "icon": "🏡", "label": "Quiet village house", "hint": "garden / peaceful / far from shops" },
+        { "icon": "🏔️", "label": "Wooden mountain cabin", "hint": "fresh air / hiking / cold" },
+        { "icon": "🏖️", "label": "House near the beach", "hint": "ocean / swimming / windy" },
+        { "icon": "🌳", "label": "Forest treehouse", "hint": "adventure / cool / tiny" }
+      ],
+      "examinerFollowUps": [
+        "Do you prefer living in a big city or in the countryside? Why?",
+        "What is the best thing about your neighborhood right now?"
+      ]
+    },
+    {
+      "id": "tech_entertainment",
+      "title": "Free-Time Tech & Fun",
+      "zhTitle": "KET Part 2 · 科技与课余娱乐（官方高频）",
+      "partnerPrompt": "Which of these free-time activities do you enjoy the most? Say why or why not!",
+      "cards": [
+        { "icon": "🎮", "label": "Playing video games", "hint": "exciting / creative / screen time" },
+        { "icon": "🎬", "label": "Watching superhero movies", "hint": "fun / popcorn / relaxing" },
+        { "icon": "🎧", "label": "Listening to music", "hint": "cheerful / relaxing / focus" },
+        { "icon": "📷", "label": "Taking nature photos", "hint": "memories / outdoor / creative" },
+        { "icon": "📖", "label": "Reading adventure comics", "hint": "imagination / quiet / eyes safe" }
+      ],
+      "examinerFollowUps": [
+        "Do you think children spend too much time on screens? Why?",
+        "Which activity is better to do with friends than alone?"
+      ]
+    },
+    {
+      "id": "helping_planet",
+      "title": "Helping Nature & Animals",
+      "zhTitle": "KET Part 2 · 环保与保护动物（高频新题）",
+      "partnerPrompt": "How can kids like us help nature and animals? Let's discuss which of these ideas is easiest and most useful!",
+      "cards": [
+        { "icon": "🌱", "label": "Planting trees in a park", "hint": "green / clean air / hard work" },
+        { "icon": "♻️", "label": "Recycling paper & bottles", "hint": "easy / every day / less trash" },
+        { "icon": "🐱", "label": "Feeding & helping stray cats", "hint": "kind / cute / careful" },
+        { "icon": "🚲", "label": "Riding bikes instead of cars", "hint": "healthy / no smoke / fast" },
+        { "icon": "💧", "label": "Saving water at home", "hint": "simple / important / habit" }
+      ],
+      "examinerFollowUps": [
+        "What is one green habit your family does at home?",
+        "Why is it important to protect wild animals?"
+      ]
+    },
+    {
+      "id": "weekend_places",
+      "title": "Places to Visit in a City",
+      "zhTitle": "KET Part 2 · 周末城市好去处（官方高频）",
+      "partnerPrompt": "If your friend visits your city this Sunday, which place would be the most fun to visit together?",
+      "cards": [
+        { "icon": "🔭", "label": "Science & space museum", "hint": "learn / cool / indoor" },
+        { "icon": "🦁", "label": "City zoo or safari park", "hint": "animals / walking / exciting" },
+        { "icon": "📚", "label": "Modern city library", "hint": "quiet / free / books" },
+        { "icon": "🏊", "label": "Indoor water park", "hint": "active / splash / tiring" },
+        { "icon": "🛍️", "label": "Big shopping mall", "hint": "food / toys / crowded" }
+      ],
+      "examinerFollowUps": [
+        "Do you like visiting museums? Why or why not?",
+        "What place in your city do you visit most often?"
+      ]
     }
   ],
   "modeC": [
     {
       "id": "impact1_u1_city",
       "title": "Impact 1 Unit 1 · Life in the City",
-      "zhTitle": "同步 Impact 1 Unit 1 · 城市探索与生活",
+      "zhTitle": "同步 Impact 1 Unit 1 · 城市生活 (Life in the City)",
       "quickQuestions": [
         "What is your favorite place in your city, and why do you like going there?",
         "Is your neighborhood noisy or quiet? What can you see near your home?",
@@ -144,6 +277,111 @@
       "tellMePrompts": [
         "Tell me something about an interesting street, park, or building in your city.",
         "Tell me something about what you usually do in your city on weekends."
+      ]
+    },
+    {
+      "id": "impact1_u2_jobs",
+      "title": "Impact 1 Unit 2 · Amazing Jobs",
+      "zhTitle": "同步 Impact 1 Unit 2 · 神奇职业 (Amazing Jobs)",
+      "quickQuestions": [
+        "What job would you like to do when you grow up, and why?",
+        "Do you think being a scientist or an explorer is exciting? Why?",
+        "What kind of job looks dangerous or difficult to you?",
+        "What do your parents do, and what is interesting about their work?"
+      ],
+      "tellMePrompts": [
+        "Tell me something about an unusual or amazing job you learned about.",
+        "Tell me something about what skills you need for your dream job."
+      ]
+    },
+    {
+      "id": "impact1_u3_dark",
+      "title": "Impact 1 Unit 3 · Secrets of the Dark",
+      "zhTitle": "同步 Impact 1 Unit 3 · 黑夜的秘密 (Secrets of the Dark)",
+      "quickQuestions": [
+        "Are you afraid of the dark, or do you find the night sky interesting?",
+        "What animals are active at night instead of during the day?",
+        "Do you prefer waking up early in the morning or staying up late? Why?",
+        "What can you see in the sky at night when there are no clouds?"
+      ],
+      "tellMePrompts": [
+        "Tell me something about what happens in nature or in a city after dark.",
+        "Tell me something about an animal that lives or hunts at night."
+      ]
+    },
+    {
+      "id": "impact1_u4_living",
+      "title": "Impact 1 Unit 4 · Living Together",
+      "zhTitle": "同步 Impact 1 Unit 4 · 共生相处 (Living Together)",
+      "quickQuestions": [
+        "What wild animals live near people in cities or parks?",
+        "Why do people and animals sometimes have problems sharing space?",
+        "How can we keep both pets and wild animals safe?",
+        "Would you like to have a cat or another animal at home? Why?"
+      ],
+      "tellMePrompts": [
+        "Tell me something about how humans and animals can live together happily.",
+        "Tell me something about a clever animal you saw in real life or on TV."
+      ]
+    },
+    {
+      "id": "impact1_u5_wear",
+      "title": "Impact 1 Unit 5 · What We Wear",
+      "zhTitle": "同步 Impact 1 Unit 5 · 穿着与服饰 (What We Wear)",
+      "quickQuestions": [
+        "What kind of clothes do you like wearing on weekends?",
+        "Do you like wearing a school uniform every day? Why or why not?",
+        "What special clothes do people need when they go hiking or play sports?",
+        "Do you prefer shopping for clothes online or in a store?"
+      ],
+      "tellMePrompts": [
+        "Tell me something about your favorite outfit and when you wear it.",
+        "Tell me something about how the weather changes what we wear."
+      ]
+    },
+    {
+      "id": "impact1_u6_mix",
+      "title": "Impact 1 Unit 6 · Mix and Mash",
+      "zhTitle": "同步 Impact 1 Unit 6 · 混搭与创意 (Mix and Mash)",
+      "quickQuestions": [
+        "What happens when you mix two different hobbies or games together?",
+        "Do you like music, art, or food that mixes ideas from different countries?",
+        "If you could invent a new Minecraft creature by mixing two animals, what would it be?",
+        "Do you like trying new foods or sticking to your favorites?"
+      ],
+      "tellMePrompts": [
+        "Tell me something about a creative project, dish, or game you invented or love.",
+        "Tell me something about why mixing old and new ideas can be cool."
+      ]
+    },
+    {
+      "id": "impact1_u7_gadgets",
+      "title": "Impact 1 Unit 7 · Cool Apps and Gadgets",
+      "zhTitle": "同步 Impact 1 Unit 7 · 酷炫应用与科技 (Cool Apps & Gadgets)",
+      "quickQuestions": [
+        "What app or gadget do you use the most, and what do you use it for?",
+        "How does technology help you learn English or do homework?",
+        "What is one rule you should follow to use phones or tablets safely?",
+        "If you could invent a smart gadget for students, what would it do?"
+      ],
+      "tellMePrompts": [
+        "Tell me something about a helpful app or cool gadget you have used.",
+        "Tell me something about how life would be different without smartphones."
+      ]
+    },
+    {
+      "id": "impact1_u8_past",
+      "title": "Impact 1 Unit 8 · Into the Past",
+      "zhTitle": "同步 Impact 1 Unit 8 · 穿越回过去 (Into the Past)",
+      "quickQuestions": [
+        "What famous historical event or old ship do you find most interesting?",
+        "How was school life 100 years ago different from today?",
+        "If you had a time machine, which year in the past would you visit?",
+        "What did you learn from history stories or museums recently?"
+      ],
+      "tellMePrompts": [
+        "Tell me something about a famous story or discovery from the past.",
+        "Tell me something about a museum or historic place you visited."
       ]
     },
     {
@@ -159,6 +397,21 @@
       "tellMePrompts": [
         "Tell me something about a sport or outdoor activity you really enjoy.",
         "Tell me something about your favorite movie or game."
+      ]
+    },
+    {
+      "id": "ket_part1_school_food",
+      "title": "KET Part 1 · School Routine & Food",
+      "zhTitle": "KET Part 1 拓展快测 · 校园生活与饮食",
+      "quickQuestions": [
+        "What time do you usually get up and go to school on weekdays?",
+        "Which teacher or lesson at school makes you laugh or feel excited?",
+        "What do you usually eat for breakfast before school?",
+        "Who is your best friend at school, and what do you do together at break time?"
+      ],
+      "tellMePrompts": [
+        "Tell me something about your favorite day at school this week.",
+        "Tell me something about a meal you really enjoy cooking or eating."
       ]
     }
   ],
@@ -207,6 +460,98 @@
       "part2FollowUps": [
         "Do you like going on school trips? Why or why not?",
         "Is it better to learn from books or by visiting real places?"
+      ]
+    },
+    {
+      "id": "exam_set_3",
+      "title": "KET Full Mock 3 · Food, Health & Family Meals",
+      "zhTitle": "KET 全真 9 分钟模拟考 · 套题 3（饮食、健康与聚餐）",
+      "part1Questions": [
+        "What is your favorite food, and how often do you eat it?",
+        "Do you eat lunch at school or at home? Tell me about it.",
+        "What do you do to stay healthy and strong?",
+        "Tell me something about a special family dinner or birthday meal you had."
+      ],
+      "part2Theme": "Places to Eat on a Special Day",
+      "cards": [
+        { "icon": "🍕", "label": "A pizza restaurant", "hint": "yummy / share / noisy" },
+        { "icon": "🧺", "label": "A picnic by the lake", "hint": "nature / fresh air / sandwiches" },
+        { "icon": "🍲", "label": "Grandparents' home", "hint": "warm / homemade / relaxing" },
+        { "icon": "🍦", "label": "An outdoor food market", "hint": "many snacks / lively" },
+        { "icon": "🍱", "label": "A quiet café", "hint": "desserts / clean / calm" }
+      ],
+      "part2FollowUps": [
+        "Do you think children should learn how to cook simple food? Why?",
+        "Is it healthier to eat at home than at a restaurant?"
+      ]
+    },
+    {
+      "id": "exam_set_4",
+      "title": "KET Full Mock 4 · Clothes, Shopping & Gifts",
+      "zhTitle": "KET 全真 9 分钟模拟考 · 套题 4（穿着、购物与礼物）",
+      "part1Questions": [
+        "What kind of clothes do you like wearing after school?",
+        "Do you enjoy going shopping with your parents? Why or why not?",
+        "Who buys your clothes and shoes, and what colors do you like best?",
+        "Tell me something about the best present you gave or received."
+      ],
+      "part2Theme": "Things to Buy for a Camping Weekend",
+      "cards": [
+        { "icon": "🔦", "label": "A bright flashlight", "hint": "dark night / safe / useful" },
+        { "icon": "🧥", "label": "A warm waterproof jacket", "hint": "rain / wind / stay dry" },
+        { "icon": "🧭", "label": "A map & compass", "hint": "find way / hiking / smart" },
+        { "icon": "🍎", "label": "Healthy snacks & water", "hint": "energy / hungry / share" },
+        { "icon": "🎲", "label": "A small board game", "hint": "fun in tent / friends" }
+      ],
+      "part2FollowUps": [
+        "Do you prefer shopping in a big mall or online? Why?",
+        "Would you like to go camping in the mountains? Why or why not?"
+      ]
+    },
+    {
+      "id": "exam_set_5",
+      "title": "KET Full Mock 5 · Weather, Seasons & Holidays",
+      "zhTitle": "KET 全真 9 分钟模拟考 · 套题 5（天气、季节与假期）",
+      "part1Questions": [
+        "What is the weather like in your city today?",
+        "Which season of the year do you like best, and why?",
+        "What do you usually do during your summer or winter holidays?",
+        "Tell me something about a rainy or snowy day you remember well."
+      ],
+      "part2Theme": "Activities on a Rainy Weekend",
+      "cards": [
+        { "icon": "🧩", "label": "Building a big Lego model", "hint": "creative / indoor / hours" },
+        { "icon": "📚", "label": "Reading adventure stories", "hint": "quiet / learn words" },
+        { "icon": "🎬", "label": "Watching a cartoon at home", "hint": "relaxing / family" },
+        { "icon": "🍪", "label": "Baking cookies in kitchen", "hint": "sweet / warm / messy" },
+        { "icon": "🏸", "label": "Playing indoor badminton", "hint": "active / sports center" }
+      ],
+      "part2FollowUps": [
+        "Do you prefer hot sunny weather or cool cloudy weather? Why?",
+        "Is it easy to have fun indoors when the weather is bad?"
+      ]
+    },
+    {
+      "id": "exam_set_6",
+      "title": "KET Full Mock 6 · Technology, Apps & Future",
+      "zhTitle": "KET 全真 9 分钟模拟考 · 套题 6（科技、应用与未来）",
+      "part1Questions": [
+        "Do you have a computer or tablet at home? What do you use it for?",
+        "How can apps or videos help students learn English?",
+        "What kind of games or cartoons do you enjoy most?",
+        "Tell me something about a cool invention or robot you would like to have."
+      ],
+      "part2Theme": "Ways to Learn English After School",
+      "cards": [
+        { "icon": "🤖", "label": "Talking with an AI coach", "hint": "practice anytime / patient" },
+        { "icon": "📺", "label": "Watching English cartoons", "hint": "fun / listening / stories" },
+        { "icon": "📖", "label": "Reading English picture books", "hint": "new words / quiet" },
+        { "icon": "🎮", "label": "Playing English word games", "hint": "exciting / remember fast" },
+        { "icon": "🗣️", "label": "Speaking with classmates", "hint": "real friends / teamwork" }
+      ],
+      "part2FollowUps": [
+        "What is the hardest part of learning English for you?",
+        "Do you think robots will help teachers in future classrooms? Why?"
       ]
     }
   ]

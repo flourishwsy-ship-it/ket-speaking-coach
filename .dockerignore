@@ -1,0 +1,14 @@
+config.local.json
+data/sessions/
+data/audio/
+data/rewards.json
+data/error_ledger.json
+dist/
+.git/
+tools/
+*.bat
+*.ps1
+README.md
+.DS_Store
+__pycache__/
+*.pyc

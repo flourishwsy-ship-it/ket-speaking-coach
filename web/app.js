@@ -238,7 +238,165 @@
   }
 
   // ---------------- Initialization ----------------
+  let gsiLoadPromise = null;
+  function ensureGsiScriptLoaded() {
+    if (window.google && window.google.accounts) {
+      return Promise.resolve();
+    }
+    if (gsiLoadPromise) return gsiLoadPromise;
+    gsiLoadPromise = new Promise((resolve) => {
+      const script = document.createElement('script');
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      script.onload = () => resolve();
+      script.onerror = () => resolve();
+      document.head.appendChild(script);
+    });
+    return gsiLoadPromise;
+  }
+
+  let driveTokenClient = null;
+  async function initDriveTokenClient() {
+    if (driveTokenClient || !state.cloudAuthInfo?.googleClientId) return driveTokenClient;
+    await ensureGsiScriptLoaded();
+    if (!window.google?.accounts?.oauth2) return null;
+    driveTokenClient = window.google.accounts.oauth2.initTokenClient({
+      client_id: state.cloudAuthInfo.googleClientId,
+      scope: 'https://www.googleapis.com/auth/drive.file',
+      callback: (resp) => {
+        if (resp && resp.access_token) {
+          state.driveAccessToken = resp.access_token;
+          state.driveTokenExpiresAt = Date.now() + ((Number(resp.expires_in) || 3500) * 1000);
+          const btn = $('cloudDriveBtn');
+          if (btn) {
+            btn.textContent = '📁 网盘录音已连';
+            btn.className = 'btn btn-success btn-sm';
+          }
+        }
+      },
+    });
+    return driveTokenClient;
+  }
+
+  async function waitForCloudLogin(authInfo) {
+    const modal = $('cloudAuthModal');
+    const errBox = $('cloudAuthError');
+    const form = $('cloudPasscodeForm');
+    const gWrap = $('googleSignInWrap');
+    modal.classList.remove('hidden');
+
+    return new Promise((resolve) => {
+      const finishLogin = (user) => {
+        state.cloudUser = user;
+        modal.classList.add('hidden');
+        errBox.classList.add('hidden');
+        resolve(user);
+      };
+
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        errBox.classList.add('hidden');
+        const code = ($('cloudPasscodeInput').value || '').trim();
+        if (!code) {
+          errBox.textContent = '请输入家庭口令';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        try {
+          const res = await apiJson('/api/auth/passcode', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ passcode: code }),
+          });
+          finishLogin(res.user);
+        } catch (err) {
+          errBox.textContent = '口令不正确或登录失败，请重试。';
+          errBox.classList.remove('hidden');
+        }
+      };
+
+      if (authInfo.googleClientId && gWrap) {
+        gWrap.classList.remove('hidden');
+        ensureGsiScriptLoaded().then(() => {
+          if (window.google && window.google.accounts && window.google.accounts.id) {
+            window.google.accounts.id.initialize({
+              client_id: authInfo.googleClientId,
+              callback: async (resp) => {
+                errBox.classList.add('hidden');
+                try {
+                  const res = await apiJson('/api/auth/google', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ credential: resp.credential }),
+                  });
+                  finishLogin(res.user);
+                } catch (err) {
+                  errBox.textContent = err.message || 'Google 账号登录失败';
+                  errBox.classList.remove('hidden');
+                }
+              },
+            });
+            window.google.accounts.id.renderButton($('googleSignInBtn'), { theme: 'outline', size: 'large', width: 340 });
+          }
+        });
+      }
+    });
+  }
+
+  function updateCloudUserUI() {
+    const badge = $('cloudUserBadge');
+    const driveBtn = $('cloudDriveBtn');
+    const logoutBtn = $('cloudLogoutBtn');
+    if (!state.cloudMode || !state.cloudUser) {
+      if (badge) badge.classList.add('hidden');
+      if (driveBtn) driveBtn.classList.add('hidden');
+      if (logoutBtn) logoutBtn.classList.add('hidden');
+      return;
+    }
+    if (badge) {
+      badge.textContent = `👤 ${state.cloudUser.name || state.cloudUser.email}`;
+      badge.classList.remove('hidden');
+    }
+    if (driveBtn) {
+      if (state.cloudUser.canUploadDrive && state.cloudAuthInfo?.googleClientId) {
+        driveBtn.classList.remove('hidden');
+        initDriveTokenClient();
+        driveBtn.onclick = async () => {
+          const tc = await initDriveTokenClient();
+          if (tc) tc.requestAccessToken({ prompt: '' });
+        };
+      } else {
+        driveBtn.classList.add('hidden');
+      }
+    }
+    if (logoutBtn) {
+      logoutBtn.classList.remove('hidden');
+      logoutBtn.onclick = async () => {
+        await fetch('/api/auth/logout', { method: 'POST' });
+        window.location.reload();
+      };
+    }
+  }
+
   async function init() {
+    state.cloudMode = false;
+    state.cloudUser = null;
+    try {
+      const auth = await apiJson('/api/auth/status');
+      if (auth && auth.cloudMode) {
+        state.cloudMode = true;
+        state.cloudAuthInfo = auth;
+        if (!auth.authenticated) {
+          await waitForCloudLogin(auth);
+        } else {
+          state.cloudUser = auth.user;
+        }
+        updateCloudUserUI();
+      }
+    } catch {
+      state.cloudMode = false;
+    }
+
     bindEvents();
     await Promise.all([loadConfig(), loadTopics(), loadLedger(), loadSessions(), loadRewards()]);
     renderTopicOptions();
@@ -249,7 +407,9 @@
     renderRewardsTab();
     updateApiBadge();
     updatePearlProgressUI();
-    mergeAndSyncCloud({ direction: 'both', silent: true });
+    if (!state.cloudMode) {
+      mergeAndSyncCloud({ direction: 'both', silent: true });
+    }
   }
 
   async function loadConfig() {
@@ -296,10 +456,15 @@
   }
 
   function updateApiBadge() {
-    const hasKey = Boolean(state.config.apiKey && state.config.apiKey.trim());
+    const isCloud = Boolean(state.cloudMode || state.config.cloudManagedKey);
+    const hasKey = isCloud || Boolean(state.config.apiKey && state.config.apiKey.trim());
     const badge = $('apiBadge');
     const banner = $('firstRunBanner');
-    if (hasKey) {
+    if (isCloud) {
+      badge.textContent = '☁️ 云端已就绪';
+      badge.className = 'status-pill ok';
+      banner.classList.add('hidden');
+    } else if (hasKey) {
       badge.textContent = 'API Key 已配置';
       badge.className = 'status-pill ok';
       banner.classList.add('hidden');
@@ -348,7 +513,7 @@
       state.character = btn.dataset.char;
       state.config.character = state.character;
       renderCharacterStage();
-      if (state.config.apiKey) {
+      if (state.cloudMode || state.config.apiKey) {
         apiJson('/api/config', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -376,6 +541,9 @@
       state.selectedTopicId = e.target.value;
       renderEchoAndScaffold();
     });
+    if ($('aiGenTopicBtn')) {
+      $('aiGenTopicBtn').addEventListener('click', () => generateAiTopic());
+    }
     $('customTopicInput').addEventListener('input', () => {
       renderCustomTopicBanner();
     });
@@ -552,6 +720,10 @@
   }
 
   function syncSettingsModalFromState() {
+    const isCloud = Boolean(state.cloudMode || state.config.cloudManagedKey);
+    if ($('cfgApiKeyGroup')) $('cfgApiKeyGroup').classList.toggle('hidden', isCloud);
+    if ($('cloudKeyNotice')) $('cloudKeyNotice').classList.toggle('hidden', !isCloud);
+    if ($('githubSyncGroup')) $('githubSyncGroup').classList.toggle('hidden', isCloud);
     $('cfgApiKey').value = state.config.apiKey || '';
     $('cfgChildName').value = state.config.childName || '哼哼';
     $('cfgChildEnglishName').value = state.config.childEnglishName || 'Lucus';
@@ -621,14 +793,18 @@
     const box = $('probeStatusBox');
     box.className = 'probe-box';
     box.classList.remove('hidden');
-    if (!state.config.apiKey) {
+    const isCloud = Boolean(state.cloudMode || state.config.cloudManagedKey);
+    if (!isCloud && !state.config.apiKey) {
       box.className = 'probe-box err';
       box.textContent = '请先填入 API Key 再检测。';
       return;
     }
     box.textContent = '正在连接 Google AI Studio 检测 API Key 与可用模型...';
     try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(state.config.apiKey)}`);
+      const modelsUrl = isCloud
+        ? '/api/gemini/models'
+        : `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(state.config.apiKey)}`;
+      const res = await fetch(modelsUrl);
       const data = await res.json();
       if (!res.ok) {
         const msg = (data && data.error && data.error.message) || `HTTP ${res.status}`;
@@ -1425,12 +1601,21 @@ ${modeBlock}
   }
 
   // ---------------- Live Session & WebSocket ----------------
+  async function requestScreenWakeLock() {
+    if (!('wakeLock' in navigator)) return;
+    try {
+      state.wakeLock = await navigator.wakeLock.request('screen');
+    } catch {}
+  }
+
   async function startSession() {
-    if (!state.config.apiKey) {
+    const isCloud = Boolean(state.cloudMode || state.config.cloudManagedKey);
+    if (!isCloud && !state.config.apiKey) {
       alert('请先点击右上角「⚙️ 设置与模型」填入 Google AI Studio API Key。');
       openSettings();
       return;
     }
+    requestScreenWakeLock();
 
     state.sessionId = makeSessionId();
     state.sessionStartIso = new Date().toISOString();
@@ -1530,16 +1715,63 @@ ${modeBlock}
       },
     });
 
+    const INLINE_WORKLET_CODE = `
+      class PcmProcessor extends AudioWorkletProcessor {
+        constructor() {
+          super();
+          this._targetRate = 16000;
+          this._chunkSize = 3200;
+          this._outBuffer = new Int16Array(this._chunkSize);
+          this._outIndex = 0;
+          this._srcRemainder = new Float32Array(0);
+          this._srcPos = 0;
+        }
+        process(inputs) {
+          const input = inputs[0];
+          if (!input || !input[0] || input[0].length === 0) return true;
+          const channel = input[0];
+          const ratio = sampleRate / this._targetRate;
+          const prevLen = this._srcRemainder.length;
+          const combined = new Float32Array(prevLen + channel.length);
+          if (prevLen > 0) combined.set(this._srcRemainder, 0);
+          combined.set(channel, prevLen);
+          let pos = this._srcPos;
+          while (pos + 1 < combined.length) {
+            const idx = Math.floor(pos);
+            const frac = pos - idx;
+            const sample = combined[idx] * (1 - frac) + combined[idx + 1] * frac;
+            const clamped = Math.max(-1, Math.min(1, sample));
+            this._outBuffer[this._outIndex++] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
+            if (this._outIndex >= this._chunkSize) {
+              let sumSq = 0;
+              for (let i = 0; i < this._chunkSize; i++) {
+                const norm = this._outBuffer[i] / 32768;
+                sumSq += norm * norm;
+              }
+              const rms = Math.sqrt(sumSq / this._chunkSize);
+              const packet = this._outBuffer;
+              this.port.postMessage({ pcm16: packet, rms }, [packet.buffer]);
+              this._outBuffer = new Int16Array(this._chunkSize);
+              this._outIndex = 0;
+            }
+            pos += ratio;
+          }
+          const consumed = Math.floor(pos);
+          this._srcRemainder = combined.slice(consumed);
+          this._srcPos = pos - consumed;
+          return true;
+        }
+      }
+      registerProcessor('pcm-processor', PcmProcessor);
+    `;
+
     state.captureCtx = new (window.AudioContext || window.webkitAudioContext)();
     if (state.captureCtx.state === 'suspended') {
       await state.captureCtx.resume();
     }
-    await state.captureCtx.audioWorklet.addModule('/pcm-processor.js');
     const source = state.captureCtx.createMediaStreamSource(state.micStream);
-    state.workletNode = new AudioWorkletNode(state.captureCtx, 'pcm-processor');
 
-    state.workletNode.port.onmessage = (event) => {
-      const { pcm16, rms } = event.data;
+    const handleMicPcmChunk = (pcm16, rms) => {
       if (state.isPaused) {
         state.micRms = 0;
         return;
@@ -1568,7 +1800,7 @@ ${modeBlock}
         state.zeroMicChunks += 1;
         if (state.zeroMicChunks >= 25 && !state.micWarningShown) {
           state.micWarningShown = true;
-          appendTranscript('system', '⚠️ 连续 5 秒未检测到麦克风声音，请检查 Chrome 地址栏麦克风权限或 Windows 默认输入设备！');
+          appendTranscript('system', '⚠️ 连续 5 秒未检测到麦克风声音，请检查 Chrome 地址栏麦克风权限或系统默认输入设备！');
         }
       } else {
         state.zeroMicChunks = 0;
@@ -1633,14 +1865,76 @@ ${modeBlock}
       }));
     };
 
-    // Connect through silent gain so AudioWorklet keeps running without loopback echo
     const zeroGain = state.captureCtx.createGain();
     zeroGain.gain.value = 0;
-    source.connect(state.workletNode);
-    state.workletNode.connect(zeroGain);
-    zeroGain.connect(state.captureCtx.destination);
+    state.muteGain = zeroGain;
+
+    let usedWorklet = false;
+    if (state.captureCtx.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
+      let blobUrl = null;
+      try {
+        blobUrl = URL.createObjectURL(new Blob([INLINE_WORKLET_CODE], { type: 'application/javascript' }));
+        await state.captureCtx.audioWorklet.addModule(blobUrl);
+        state.workletNode = new AudioWorkletNode(state.captureCtx, 'pcm-processor');
+        state.workletNode.port.onmessage = (event) => handleMicPcmChunk(event.data.pcm16, event.data.rms);
+        source.connect(state.workletNode);
+        state.workletNode.connect(zeroGain);
+        zeroGain.connect(state.captureCtx.destination);
+        usedWorklet = true;
+      } catch {
+        usedWorklet = false;
+      } finally {
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
+      }
+    }
+
+    if (!usedWorklet) {
+      const targetRate = 16000;
+      const chunkSize = 3200;
+      let outBuf = new Int16Array(chunkSize);
+      let outIdx = 0;
+      let rem = new Float32Array(0);
+      let srcPos = 0;
+
+      state.scriptNode = state.captureCtx.createScriptProcessor(4096, 1, 1);
+      state.scriptNode.onaudioprocess = (ev) => {
+        const channel = ev.inputBuffer.getChannelData(0);
+        const ratio = state.captureCtx.sampleRate / targetRate;
+        const combined = new Float32Array(rem.length + channel.length);
+        if (rem.length > 0) combined.set(rem, 0);
+        combined.set(channel, rem.length);
+        let pos = srcPos;
+        while (pos + 1 < combined.length) {
+          const idx = Math.floor(pos);
+          const frac = pos - idx;
+          const s = combined[idx] * (1 - frac) + combined[idx + 1] * frac;
+          const c = Math.max(-1, Math.min(1, s));
+          outBuf[outIdx++] = c < 0 ? c * 0x8000 : c * 0x7fff;
+          if (outIdx >= chunkSize) {
+            let sumSq = 0;
+            for (let i = 0; i < chunkSize; i++) {
+              const n = outBuf[i] / 32768;
+              sumSq += n * n;
+            }
+            handleMicPcmChunk(outBuf, Math.sqrt(sumSq / chunkSize));
+            outBuf = new Int16Array(chunkSize);
+            outIdx = 0;
+          }
+          pos += ratio;
+        }
+        const consumed = Math.floor(pos);
+        rem = combined.slice(consumed);
+        srcPos = pos - consumed;
+      };
+      source.connect(state.scriptNode);
+      state.scriptNode.connect(zeroGain);
+      zeroGain.connect(state.captureCtx.destination);
+    }
 
     state.playCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (state.playCtx.state === 'suspended') {
+      state.playCtx.resume().catch(() => {});
+    }
     state.playAnalyser = state.playCtx.createAnalyser();
     state.playAnalyser.fftSize = 256;
     state.playAnalyser.smoothingTimeConstant = 0.55;
@@ -1666,7 +1960,10 @@ ${modeBlock}
   function openLiveWebSocket({ compatLevel = 0, isResume = false, isFromPause = false } = {}) {
     return new Promise((resolve, reject) => {
       closeActiveWebSocket();
-      const url = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(state.config.apiKey)}`;
+      const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const url = (state.cloudMode || state.config.cloudManagedKey)
+        ? `${wsProto}//${window.location.host}/ws/live`
+        : `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(state.config.apiKey)}`;
       const ws = new WebSocket(url);
       state.ws = ws;
       state.setupDone = false;
@@ -2463,6 +2760,18 @@ ${modeBlock}
       try { state.workletNode.disconnect(); } catch {}
       state.workletNode = null;
     }
+    if (state.scriptNode) {
+      try { state.scriptNode.onaudioprocess = null; state.scriptNode.disconnect(); } catch {}
+      state.scriptNode = null;
+    }
+    if (state.muteGain) {
+      try { state.muteGain.disconnect(); } catch {}
+      state.muteGain = null;
+    }
+    if (state.wakeLock) {
+      try { state.wakeLock.release(); } catch {}
+      state.wakeLock = null;
+    }
     if (state.captureCtx) {
       try { state.captureCtx.close(); } catch {}
       state.captureCtx = null;
@@ -2552,15 +2861,40 @@ ${modeBlock}
     let fullWavBlob = null;
     let scoringWavBlob = null;
     try {
-      fullWavBlob = encodeWav16k(mixedChunksCopy, 16000);
+      if (state.cloudMode) {
+        // Resample 16kHz -> 12kHz via linear interpolation for crisp voice under Cloud Run 32MB limit
+        const ds12k = mixedChunksCopy.map((c) => {
+          const outLen = Math.floor((c.length * 3) / 4);
+          const out = new Int16Array(outLen);
+          for (let i = 0; i < outLen; i++) {
+            const pos = (i * 4) / 3;
+            const idx = Math.floor(pos);
+            const frac = pos - idx;
+            const s0 = c[idx] || 0;
+            const s1 = c[Math.min(c.length - 1, idx + 1)] || s0;
+            out[i] = Math.round(s0 + (s1 - s0) * frac);
+          }
+          return out;
+        });
+        fullWavBlob = encodeWav16k(ds12k, 12000);
+      } else {
+        fullWavBlob = encodeWav16k(mixedChunksCopy, 16000);
+      }
       if (fullWavBlob && fullWavBlob.size > 100) {
+        const audioHeaders = { 'Content-Type': 'audio/wav' };
+        if (state.cloudMode && state.driveAccessToken && Date.now() < (state.driveTokenExpiresAt || 0)) {
+          audioHeaders['X-Drive-Access-Token'] = state.driveAccessToken;
+        }
         const res = await fetch(`/api/save-audio?filename=${encodeURIComponent(state.sessionId + '.wav')}`, {
           method: 'POST',
-          headers: { 'Content-Type': 'audio/wav' },
+          headers: audioHeaders,
           body: fullWavBlob,
         });
         const data = await res.json();
         if (data && data.audioFile) audioFile = data.audioFile;
+        if (data && data.driveFileId && $('autosaveStatus')) {
+          $('autosaveStatus').textContent = '✅ 录音已存入 Google Drive「英语录音」';
+        }
       }
       scoringWavBlob = buildScoringWavBlob(scoringChunksCopy, 6 * 1024 * 1024)
         || buildScoringWavBlob(mixedChunksCopy, 6 * 1024 * 1024);
@@ -2649,6 +2983,71 @@ ${modeBlock}
       grade = 'A1';
     }
     return { scale, grade, weighted };
+  }
+
+  async function callGeminiGenerate(modelName, bodyPayload) {
+    const cleanModel = (modelName || state.config.scoringModel || 'gemini-3.8-flash').replace(/^models\//, '');
+    const isCloud = Boolean(state.cloudMode || state.config.cloudManagedKey);
+    const res = isCloud
+      ? await fetch('/api/gemini/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ modelName: cleanModel, body: bodyPayload }),
+        })
+      : await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(state.config.apiKey)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(bodyPayload),
+        });
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error((json && json.error && json.error.message) || `HTTP ${res.status}`);
+    }
+    return json.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  }
+
+  async function generateAiTopic() {
+    const btn = $('aiGenTopicBtn');
+    const isCloud = Boolean(state.cloudMode || state.config.cloudManagedKey);
+    if (!isCloud && !state.config.apiKey) {
+      alert('请先配置 API Key。');
+      return;
+    }
+    const mode = state.mode;
+    const origText = btn ? btn.textContent : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '🎲 出题中...';
+    }
+    const existingTitles = (state.topics[mode] || []).map((t) => t.title).join(', ');
+    const schemas = {
+      modeA: '{"id":"ai_xxx","title":"English Topic Title","zhTitle":"🎲 AI新题 · 中文标题","starterPrompt":"2-sentence kid-friendly prompt","scaffoldConnectors":["because","so that","when","if","for example"]}',
+      modeB: '{"id":"ai_xxx","title":"English Theme","zhTitle":"🎲 AI新题 · 中文主题","partnerPrompt":"Friendly Part 2 prompt","cards":[{"icon":"🎯","label":"Option 1","hint":"2-3 word hint"},{"icon":"🎨","label":"Option 2","hint":"hint"},{"icon":"🚴","label":"Option 3","hint":"hint"},{"icon":"📚","label":"Option 4","hint":"hint"},{"icon":"🌟","label":"Option 5","hint":"hint"}],"examinerFollowUps":["Follow up 1?","Follow up 2?"]}',
+      modeC: '{"id":"ai_xxx","title":"KET Part 1 · Topic","zhTitle":"🎲 AI新题 · Part 1 中文主题","quickQuestions":["Q1?","Q2?","Q3?","Q4?"],"tellMePrompts":["Tell me something about...","Tell me something about..."]}',
+      exam: '{"id":"ai_exam_xxx","title":"KET Full Mock · Theme","zhTitle":"🎲 AI全真模考 · 中文主题","part1Questions":["Q1?","Q2?","Q3?","Tell me something about..."],"part2Theme":"Part 2 Theme","cards":[{"icon":"🎯","label":"Option 1","hint":"hint"},{"icon":"🎨","label":"Option 2","hint":"hint"},{"icon":"🚴","label":"Option 3","hint":"hint"},{"icon":"📚","label":"Option 4","hint":"hint"},{"icon":"🌟","label":"Option 5","hint":"hint"}],"part2FollowUps":["Follow up 1?","Follow up 2?"]}',
+    };
+    const prompt = `Create ONE brand-new Cambridge A2 Key for Schools (KET) speaking topic for a 9-year-old boy (${mode}). Avoid duplicating: ${existingTitles}. Return STRICT JSON matching: ${schemas[mode] || schemas.modeA}`;
+    try {
+      const rawText = await callGeminiGenerate(state.config.scoringModel, {
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { responseMimeType: 'application/json', temperature: 0.9 },
+      });
+      const item = JSON.parse(rawText);
+      item.id = `ai_${Date.now()}`;
+      if (!Array.isArray(state.topics[mode])) state.topics[mode] = [];
+      state.topics[mode].unshift(item);
+      renderTopicOptions();
+      $('topicSelect').value = item.id;
+      state.selectedTopicId = item.id;
+      renderEchoAndScaffold();
+    } catch (e) {
+      alert(`AI 出题失败：${e.message}`);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText || '🎲 AI 现出新题';
+      }
+    }
   }
 
   async function runKetExaminerScoring(wavBlob) {
@@ -2759,22 +3158,14 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
           },
         });
       }
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts }],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.2,
-          },
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error((json && json.error && json.error.message) || `HTTP ${res.status}`);
-      }
-      const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const bodyPayload = {
+        contents: [{ role: 'user', parts }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.2,
+        },
+      };
+      const rawText = await callGeminiGenerate(modelName, bodyPayload);
       return JSON.parse(rawText);
     };
 
@@ -2931,7 +3322,13 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
     }
 
     const audioHtml = session.audioFile
-      ? `<div style="margin-top:10px;"><strong style="font-size:12px;">🎙️ 本场完整对话录音回放（AI 教练 + 孩子）：</strong><audio controls src="/audio/${encodeURIComponent(session.audioFile)}" style="width:100%;margin-top:4px;"></audio></div>`
+      ? `<div id="scoreAudioWrap" style="margin-top:10px;">
+          <strong style="font-size:12px;">🎙️ 本场完整对话录音回放（AI 教练 + 孩子）：</strong>
+          <div class="audio-row">
+            <audio id="scoreAudioPlayer" controls preload="metadata" src="/audio/${encodeURIComponent(session.audioFile)}" style="flex:1;min-width:200px;"></audio>
+            <a class="btn btn-outline btn-sm" href="/audio/${encodeURIComponent(session.audioFile)}?download=1" download>⬇️ 下载 MP3</a>
+          </div>
+        </div>`
       : '';
 
     const sourceTag = ev.pronunciationSource === 'audio'
@@ -2965,7 +3362,10 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
         </div>
         <div style="text-align:right;display:grid;gap:6px;justify-items:end;">
           <span class="grade-badge ${gradeCls}">${escapeHtml(ev.grade)}</span>
-          ${sourceTag}
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end;">
+            ${sourceTag}
+            <button type="button" class="btn btn-outline btn-sm copy-wechat-report-btn">📋 复制战报</button>
+          </div>
         </div>
       </div>
 
@@ -3025,9 +3425,29 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
           <strong>🔁 30 秒黄金重说（Golden Retell）：</strong>${escapeHtml(ev.retellPrompt.tipZh || '')}
           <div style="margin-top:6px;">关键词：${(ev.retellPrompt.keywords || []).map((k) => `<span class="tag" style="margin-right:4px;">${escapeHtml(k)}</span>`).join('')}</div>
           <div style="margin-top:6px;font-weight:700;">起句支架：${escapeHtml(ev.retellPrompt.starterEn || '')}</div>
+          <div class="retell-action-row">
+            ${session.retellCompleted
+              ? `<span class="tag" style="background:var(--success-soft);color:var(--success);">🏆 黄金复述已通关（+1 颗奖励珍珠）</span><span style="font-size:12px;color:var(--muted);">${escapeHtml(session.retellFeedback || '')}</span>`
+              : `<button type="button" class="btn btn-amber btn-sm retell-record-btn">🎙️ 录 30 秒复述赢 +1 珍珠</button><span class="retell-timer" style="font-size:12px;font-weight:700;color:var(--muted);"></span>`}
+          </div>
         </div>` : ''}
       ${audioHtml}
     `;
+    const audioEl = container.querySelector('#scoreAudioPlayer');
+    if (audioEl) {
+      audioEl.addEventListener('error', () => {
+        const wrap = container.querySelector('#scoreAudioWrap');
+        if (wrap) wrap.innerHTML = '<span style="font-size:12px;color:var(--muted);">🎙️ 暂无该场云端录音（早期本地记录）</span>';
+      });
+    }
+    const copyBtn = container.querySelector('.copy-wechat-report-btn');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', () => copyParentWechatReport(session, copyBtn));
+    }
+    const retellBtn = container.querySelector('.retell-record-btn');
+    if (retellBtn) {
+      retellBtn.addEventListener('click', () => handleRetellBonusClick(container, session, retellBtn));
+    }
     const wheelBtn = container.querySelector('.score-open-wheel-btn');
     if (wheelBtn) {
       wheelBtn.addEventListener('click', () => openWheelModal(wheelBtn.dataset.sid || ''));
@@ -3035,6 +3455,197 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
     container.querySelectorAll('.tts-speak-btn').forEach((btn) => {
       btn.addEventListener('click', () => speakEnglishText(btn.dataset.tts || ''));
     });
+  }
+
+  function copyParentWechatReport(session, btn) {
+    const ev = session.evaluation || {};
+    const child = state.config.childName || '哼哼';
+    const dateStr = String(session.startedAt || '').slice(0, 10) || todayYMD();
+    const strength = (ev.strengths && ev.strengths[0]) || ev.praise || '积极开口完成对话';
+    const imp = (ev.improvements && ev.improvements[0])
+      ? `${ev.improvements[0].point}${ev.improvements[0].howToFix ? `（${ev.improvements[0].howToFix}）` : ''}`
+      : '继续保持整句输出习惯';
+    const pearls = (session.rewardsSummary?.pearlsEarned || 0) + (session.retellCompleted ? 1 : 0);
+    const text = [
+      `🎯 ${child} KET 口语打卡战报 (${dateStr})`,
+      `📌 话题：${session.topicTitle || session.mode}`,
+      `📊 模拟分：${ev.cambridgeScale || '-'} / 150 (${ev.grade || '-'})`,
+      `🌟 亮点：${strength}`,
+      `🔧 下次重点盯：${imp}`,
+      `🫧 本场收获：${pearls} 颗奖励珍珠`,
+    ].join('\n');
+
+    const done = () => {
+      const orig = btn.textContent;
+      btn.textContent = '✅ 已复制战报';
+      setTimeout(() => { btn.textContent = orig; }, 2000);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        done();
+      });
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      done();
+    }
+  }
+
+  let activeRetellRec = null;
+  async function handleRetellBonusClick(container, session, btn) {
+    const timerEl = container.querySelector('.retell-timer');
+    if (activeRetellRec) {
+      activeRetellRec.stop();
+      return;
+    }
+
+    let stream;
+    let ctx;
+    let proc;
+    let zeroGain;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') await ctx.resume();
+    } catch (e) {
+      alert(`无法打开麦克风：${e.message}`);
+      return;
+    }
+
+    const chunks = [];
+    const targetRate = 8000;
+    let rem = new Float32Array(0);
+    let srcPos = 0;
+    const source = ctx.createMediaStreamSource(stream);
+    proc = ctx.createScriptProcessor(4096, 1, 1);
+    zeroGain = ctx.createGain();
+    zeroGain.gain.value = 0;
+    proc.onaudioprocess = (ev) => {
+      const channel = ev.inputBuffer.getChannelData(0);
+      const ratio = ctx.sampleRate / targetRate;
+      const combined = new Float32Array(rem.length + channel.length);
+      if (rem.length > 0) combined.set(rem, 0);
+      combined.set(channel, rem.length);
+      const outArr = [];
+      let pos = srcPos;
+      while (pos + 1 < combined.length) {
+        const idx = Math.floor(pos);
+        const frac = pos - idx;
+        const s = combined[idx] * (1 - frac) + combined[idx + 1] * frac;
+        const c = Math.max(-1, Math.min(1, s));
+        outArr.push(c < 0 ? c * 0x8000 : c * 0x7fff);
+        pos += ratio;
+      }
+      if (outArr.length > 0) chunks.push(new Int16Array(outArr));
+      const consumed = Math.floor(pos);
+      rem = combined.slice(consumed);
+      srcPos = pos - consumed;
+    };
+    source.connect(proc);
+    proc.connect(zeroGain);
+    zeroGain.connect(ctx.destination);
+
+    btn.textContent = '⏹️ 说完了，点我评分';
+    btn.classList.remove('btn-amber');
+    btn.classList.add('btn-danger');
+
+    const startedMs = Date.now();
+    const tickId = setInterval(() => {
+      const sec = Math.floor((Date.now() - startedMs) / 1000);
+      if (timerEl) timerEl.textContent = `${formatTimeMMSS(sec)} / 00:30`;
+      if (sec >= 35 && activeRetellRec) activeRetellRec.stop();
+    }, 300);
+
+    const stopAndEvaluate = async () => {
+      if (!activeRetellRec) return;
+      activeRetellRec = null;
+      clearInterval(tickId);
+      try { proc.onaudioprocess = null; proc.disconnect(); } catch {}
+      try { zeroGain.disconnect(); } catch {}
+      try { stream.getTracks().forEach((t) => t.stop()); } catch {}
+      try { ctx.close(); } catch {}
+
+      btn.disabled = true;
+      btn.textContent = '⏳ AI 听音点评中...';
+      const wavBlob = encodeWav16k(chunks, targetRate);
+      if (!wavBlob || wavBlob.size < 8000) {
+        if (timerEl) timerEl.textContent = '录音太短啦，再试一次（至少说 4 秒）';
+        btn.disabled = false;
+        btn.className = 'btn btn-amber btn-sm retell-record-btn';
+        btn.textContent = '🎙️ 录 30 秒复述赢 +1 珍珠';
+        return;
+      }
+
+      try {
+        const buf = await wavBlob.arrayBuffer();
+        const keywords = (session.evaluation?.retellPrompt?.keywords || []).join(', ');
+        const starter = session.evaluation?.retellPrompt?.starterEn || '';
+        const prompt = `A 9-year-old Chinese child just recorded a 30-second Golden Retell in English.
+Target keywords: ${keywords}
+Starter hint: ${starter}
+Listen to the audio. Pass him (passed: true) if he spoke clearly in English for at least a couple of sentences and tried to cover the topic or keywords (be warm and encouraging!). Return STRICT JSON: {"passed": true, "feedbackZh": "1-2句温暖表扬+1个小建议", "transcript": "what he said"}`;
+        const rawText = await callGeminiGenerate(state.config.scoringModel, {
+          contents: [{
+            role: 'user',
+            parts: [
+              { text: prompt },
+              { inlineData: { mimeType: 'audio/wav', data: arrayBufferToBase64(buf) } },
+            ],
+          }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
+        });
+        const res = JSON.parse(rawText);
+        if (res.passed) {
+          session.retellCompleted = true;
+          session.retellFeedback = res.feedbackZh || '太棒了，复述非常流利！';
+          await apiJson(`/api/autosave?id=${encodeURIComponent(session.id)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(session, null, 2),
+          });
+          state.rewards.unspunPearls = (state.rewards.unspunPearls || 0) + 1;
+          state.rewards.totalPearlsEarned = (state.rewards.totalPearlsEarned || 0) + 1;
+          if (!Array.isArray(state.rewards.pointLogs)) state.rewards.pointLogs = [];
+          state.rewards.pointLogs.unshift({
+            id: `retell_${Date.now()}`,
+            date: todayYMD(),
+            type: 'pearl',
+            amount: 1,
+            reason: '🔁 30 秒黄金复述通关加奖 +1 颗珍珠',
+          });
+          await saveRewards();
+          updatePearlProgressUI();
+          renderRewardsTab();
+          playRewardChime();
+          spawnRewardParticles();
+          renderScoreCard(container, session);
+        } else {
+          if (timerEl) timerEl.textContent = res.feedbackZh || '再试一次，试着用上几个关键词哦！';
+          btn.disabled = false;
+          btn.className = 'btn btn-amber btn-sm retell-record-btn';
+          btn.textContent = '🎙️ 再录一次赢 +1 珍珠';
+        }
+      } catch (err) {
+        if (timerEl) timerEl.textContent = `点评失败：${err.message}`;
+        btn.disabled = false;
+        btn.className = 'btn btn-amber btn-sm retell-record-btn';
+        btn.textContent = '🎙️ 录 30 秒复述赢 +1 珍珠';
+      }
+    };
+
+    activeRetellRec = { stop: stopAndEvaluate };
   }
 
   // ---------------- History & Progress Chart ----------------
@@ -3267,6 +3878,7 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
   }
 
   async function mergeAndSyncCloud({ direction = 'both', silent = true } = {}) {
+    if (state.cloudMode) return;
     const target = getCloudSyncTarget();
     if (!target) {
       if (!silent) setCloudSyncStatus('请先填写私有仓库名和 Token', true);
