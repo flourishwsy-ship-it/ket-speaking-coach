@@ -1,9 +1,9 @@
 {
-  "version": "1.7.0",
+  "version": "1.8.0",
   "releasedAt": "2026-12-18",
   "repoProvider": "github",
   "repoOwner": "flourishwsy-ship-it",
   "repoName": "ket-speaking-coach",
   "branch": "main",
-  "notes": "末影人实时循环动画（待机/说话/欢呼）、全角色声波能量律动与光环、全员立绘体积压缩提速 20 倍"
+  "notes": "新增奶龙与博士浩克全套三态循环动画（待机/说话/欢呼），与末影人共 3 位角色支持实时动画交互"
 }

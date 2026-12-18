@@ -1200,7 +1200,7 @@
     return v;
   }
 
-  const ANIMATED_AVATAR_CHARS = new Set(['enderman']);
+  const ANIMATED_AVATAR_CHARS = new Set(['enderman', 'nailong', 'hulk']);
 
   function loadCharacterPortraits(charId, cacheBust = '') {
     state.portraitLoaded = { idle: false, speaking: false, excited: false };
