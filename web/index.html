@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-title" content="KET口语教练" />
   <meta name="theme-color" content="#2563eb" />
   <title>哼哼 KET 口语教练 · 卓越冲刺</title>
-  <link rel="stylesheet" href="/styles.css?v=v160" />
+  <link rel="stylesheet" href="/styles.css?v=v170" />
 </head>
 <body>
   <header class="topbar">
@@ -202,6 +202,9 @@
               <img id="imgIdle" class="portrait-layer active" alt="角色待机" />
               <img id="imgSpeaking" class="portrait-layer" alt="角色说话" />
               <img id="imgExcited" class="portrait-layer" alt="角色惊喜" />
+              <video id="vidIdle" class="portrait-layer portrait-video" autoplay muted loop playsinline webkit-playsinline preload="auto"></video>
+              <video id="vidSpeaking" class="portrait-layer portrait-video" autoplay muted loop playsinline webkit-playsinline preload="auto"></video>
+              <video id="vidExcited" class="portrait-layer portrait-video" autoplay muted loop playsinline webkit-playsinline preload="auto"></video>
               <div id="coachCallout" class="coach-callout hidden">Spot on!</div>
               <div id="rewardBurstLayer" class="reward-burst-layer"></div>
               <div id="finishCountdownOverlay" class="finish-countdown-overlay hidden">
@@ -606,6 +609,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=v160"></script>
+  <script src="/app.js?v=v170"></script>
 </body>
 </html>

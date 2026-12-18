@@ -1200,8 +1200,11 @@
     return v;
   }
 
+  const ANIMATED_AVATAR_CHARS = new Set(['enderman']);
+
   function loadCharacterPortraits(charId, cacheBust = '') {
     state.portraitLoaded = { idle: false, speaking: false, excited: false };
+    state.videoLoaded = { idle: false, speaking: false, excited: false };
     const q = cacheBust ? `?v=${cacheBust}` : '';
     const map = [
       ['idle', $('imgIdle')],
@@ -1224,21 +1227,67 @@
       };
       img.src = `/assets/avatars/${charId}/${mood}.jpg${q}`;
     });
+
+    const vidMap = [
+      ['idle', $('vidIdle')],
+      ['speaking', $('vidSpeaking')],
+      ['excited', $('vidExcited')],
+    ];
+    const hasVideo = ANIMATED_AVATAR_CHARS.has(charId);
+    vidMap.forEach(([mood, vid]) => {
+      if (!vid) return;
+      vid.classList.remove('active');
+      vid.onloadeddata = null;
+      vid.onerror = null;
+      if (!hasVideo) {
+        vid.removeAttribute('src');
+        try { vid.load(); } catch {}
+        return;
+      }
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.onloadeddata = () => {
+        state.videoLoaded[mood] = true;
+        vid.play().catch(() => {});
+        updatePortraitLayer();
+      };
+      vid.onerror = () => {
+        state.videoLoaded[mood] = false;
+      };
+      vid.src = `/assets/avatars/${charId}/${mood}.mp4${q}`;
+      try { vid.load(); } catch {}
+    });
   }
 
   function updatePortraitLayer() {
     const imgIdle = $('imgIdle');
     const imgSpeak = $('imgSpeaking');
     const imgExc = $('imgExcited');
-    [imgIdle, imgSpeak, imgExc].forEach((el) => el.classList.remove('active'));
+    const vidIdle = $('vidIdle');
+    const vidSpeak = $('vidSpeaking');
+    const vidExc = $('vidExcited');
+    [imgIdle, imgSpeak, imgExc, vidIdle, vidSpeak, vidExc].forEach((el) => {
+      if (el) el.classList.remove('active');
+    });
 
     if (!state.portraitLoaded.idle) return;
-    if ((state.avatarMood === 'excited' || state.avatarMood === 'celebrate') && state.portraitLoaded.excited) {
-      imgExc.classList.add('active');
-    } else if (state.avatarMood === 'speaking' && state.portraitLoaded.speaking) {
-      imgSpeak.classList.add('active');
-    } else {
-      imgIdle.classList.add('active');
+    let targetMood = 'idle';
+    if ((state.avatarMood === 'excited' || state.avatarMood === 'celebrate') && (state.videoLoaded?.excited || state.portraitLoaded.excited)) {
+      targetMood = 'excited';
+    } else if (state.avatarMood === 'speaking' && (state.videoLoaded?.speaking || state.portraitLoaded.speaking)) {
+      targetMood = 'speaking';
+    }
+
+    const vidByMood = { idle: vidIdle, speaking: vidSpeak, excited: vidExc };
+    const imgByMood = { idle: imgIdle, speaking: imgSpeak, excited: imgExc };
+    // Keep fallback img visible underneath to avoid black flash while video frame renders
+    const fallbackImg = imgByMood[targetMood] || imgIdle;
+    if (fallbackImg) fallbackImg.classList.add('active');
+
+    if (state.videoLoaded && state.videoLoaded[targetMood] && vidByMood[targetMood]) {
+      const vid = vidByMood[targetMood];
+      vid.classList.add('active');
+      if (vid.paused) vid.play().catch(() => {});
     }
   }
 
@@ -1415,6 +1464,10 @@
       }
 
       drawVoiceWave(aiRms, state.isMuted ? 0 : state.micRms);
+      const energy = state.activeAudioSources.length > 0
+        ? Math.min(1, aiRms * 5.2)
+        : (!state.isMuted && state.micRms > 0.01 ? Math.min(1, state.micRms * 6.5) : 0);
+      $('companionStage').style.setProperty('--voice-energy', energy.toFixed(3));
 
       if (now >= state.excitedUntilMs) {
         if (state.activeAudioSources.length > 0) {
@@ -1616,6 +1669,12 @@ ${modeBlock}
       return;
     }
     requestScreenWakeLock();
+    [$('vidIdle'), $('vidSpeaking'), $('vidExcited')].forEach((v) => {
+      if (v && v.getAttribute('src')) {
+        v.muted = true;
+        v.play().catch(() => {});
+      }
+    });
 
     state.sessionId = makeSessionId();
     state.sessionStartIso = new Date().toISOString();

@@ -1,9 +1,9 @@
 {
-  "version": "1.6.0",
-  "releasedAt": "2026-12-17",
+  "version": "1.7.0",
+  "releasedAt": "2026-12-18",
   "repoProvider": "github",
   "repoOwner": "flourishwsy-ship-it",
   "repoName": "ket-speaking-coach",
   "branch": "main",
-  "notes": "Cloud Run 正式版：手机端一屏化适配、12kHz->64k MP3 录音云端存储与下载、扩充官方大纲 KET/Impact 1 题库与 AI 现出新题、30 秒黄金复述赢珍珠、一键复制家长战报"
+  "notes": "末影人实时循环动画（待机/说话/欢呼）、全角色声波能量律动与光环、全员立绘体积压缩提速 20 倍"
 }
