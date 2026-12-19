@@ -710,7 +710,7 @@ select, input[type="text"], input[type="password"] {
   transition: all 0.16s ease;
 }
 .char-pill:hover { background: var(--soft); }
-.char-pill.active[data-char="iron"] { background: #fef2f2; border-color: #dc2626; color: #b91c1c; }
+.char-pill.active[data-char="melody"] { background: #fdf2f8; border-color: #ec4899; color: #be185d; }
 .char-pill.active[data-char="hulk"] { background: #ecfdf5; border-color: #16a34a; color: #15803d; }
 .char-pill.active[data-char="nailong"] { background: #fffbeb; border-color: #f59e0b; color: #b45309; }
 .char-pill.active[data-char="enderman"] { background: #faf5ff; border-color: #9333ea; color: #7e22ce; }
@@ -742,7 +742,7 @@ select, input[type="text"], input[type="password"] {
   gap: 12px;
   transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
-.voice-cabin.theme-iron { --char-accent: #38bdf8; --char-glow: rgba(56, 189, 248, 0.44); }
+.voice-cabin.theme-melody { --char-accent: #f472b6; --char-glow: rgba(244, 114, 182, 0.44); }
 .voice-cabin.theme-hulk { --char-accent: #22c55e; --char-glow: rgba(34, 197, 94, 0.42); }
 .voice-cabin.theme-nailong { --char-accent: #f59e0b; --char-glow: rgba(245, 158, 11, 0.42); }
 .voice-cabin.theme-enderman { --char-accent: #c084fc; --char-glow: rgba(192, 132, 252, 0.46); }
@@ -1148,6 +1148,22 @@ select, input[type="text"], input[type="password"] {
   background: var(--success-soft);
   color: var(--success);
 }
+.active-step-pill.stage-1 {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.active-step-pill.stage-2 {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.active-step-pill.stage-3 {
+  background: var(--amber-soft);
+  color: #b45309;
+}
+.active-step-pill.stage-4 {
+  background: #ede9fe;
+  color: #6d28d9;
+}
 .active-session-controls {
   display: flex;
   align-items: center;
@@ -1165,8 +1181,57 @@ select, input[type="text"], input[type="password"] {
 #tab-train.session-focus #setupControlsWrap.collapsed-in-live {
   display: none;
 }
-#tab-train.session-focus #stepperCard.collapsed-in-live {
+#tab-train.session-focus #stepperCard {
+  padding: 8px 14px;
+  margin-bottom: 10px;
+}
+#tab-train.session-focus #stepperCard .step {
+  padding: 6px 10px;
+}
+#tab-train.session-focus #stepperCard .step-time,
+#tab-train.session-focus #stepperCard .autosave-hint,
+#tab-train.session-focus #stepperCard .timer-label {
   display: none;
+}
+#tab-train.session-focus #stepperCard .timer-value {
+  font-size: 18px;
+}
+
+.live-stage-signal {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+  border: 1px solid rgba(147, 197, 253, 0.7);
+  background: rgba(37, 99, 235, 0.25);
+  color: #dbeafe;
+}
+.live-stage-signal[data-stage="2"] {
+  border-color: rgba(110, 231, 183, 0.75);
+  background: rgba(16, 185, 129, 0.22);
+  color: #d1fae5;
+}
+.live-stage-signal[data-stage="3"] {
+  border-color: rgba(251, 191, 36, 0.85);
+  background: rgba(245, 158, 11, 0.26);
+  color: #fef3c7;
+}
+.live-stage-signal[data-stage="4"] {
+  border-color: rgba(196, 181, 253, 0.75);
+  background: rgba(124, 58, 237, 0.25);
+  color: #ede9fe;
+}
+.live-stage-signal.stage-flash {
+  animation: stageFlash 0.75s ease-in-out 2;
+}
+@keyframes stageFlash {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
+  50% { transform: scale(1.015); box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.45); }
 }
 #tab-train.session-focus .control-card {
   padding: 10px 16px;

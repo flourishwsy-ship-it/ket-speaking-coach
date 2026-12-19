@@ -25,7 +25,7 @@ foreach ($dir in @($WebDir, $DataDir, $SessionsDir, $AudioDir)) {
 
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $DefaultConfigJson = '{"apiKey":"","liveModel":"models/gemini-4-live","scoringModel":"gemini-3.8-flash","voiceName":"auto","silenceMs":1600,"childName":"小朋友","childEnglishName":"Alex","enableAudioScoring":true}'
-$DefaultRewardsJson = '{"totalPointsEarned":0,"totalPointsSpent":0,"pointsBalance":0,"unspunPearls":0,"totalPearlsEarned":0,"streakDays":0,"lastTrainedDate":"","byCharacter":{"iron":0,"hulk":0,"nailong":0,"enderman":0,"examiner":0},"vouchers":[{"id":"v_small","tier":"小奖","title":"自选一个小零食 或 周末多玩 5 分钟我的世界","cost":300},{"id":"v_medium","tier":"中奖","title":"周末多玩 15 分钟我的世界","cost":650},{"id":"v_large","tier":"大奖","title":"买乐高玩具或我的世界周边（金额不超过 200 元）/ 周末玩 1 小时我的世界","cost":2000}],"pointLogs":[],"redemptions":[]}'
+$DefaultRewardsJson = '{"totalPointsEarned":0,"totalPointsSpent":0,"pointsBalance":0,"unspunPearls":0,"totalPearlsEarned":0,"streakDays":0,"lastTrainedDate":"","byCharacter":{"melody":0,"hulk":0,"nailong":0,"enderman":0,"examiner":0},"vouchers":[{"id":"v_small","tier":"小奖","title":"自选一个小零食 或 周末多玩 5 分钟我的世界","cost":300},{"id":"v_medium","tier":"中奖","title":"周末多玩 15 分钟我的世界","cost":650},{"id":"v_large","tier":"大奖","title":"买乐高玩具或我的世界周边（金额不超过 200 元）/ 周末玩 1 小时我的世界","cost":2000}],"pointLogs":[],"redemptions":[]}'
 
 $MimeTypes = @{
     '.html' = 'text/html; charset=utf-8'
@@ -266,7 +266,7 @@ try {
             if ($method -eq 'POST' -and $path -eq '/api/save-avatar') {
                 $char = $req.QueryString['char']
                 $mood = $req.QueryString['mood']
-                if ($char -notmatch '^(iron|hulk|nailong|enderman|examiner)$' -or $mood -notmatch '^(idle|speaking|excited)$') {
+                if ($char -notmatch '^(melody|hulk|nailong|enderman|examiner)$' -or $mood -notmatch '^(idle|speaking|excited)$') {
                     Send-TextResponse -Response $res -StatusCode 400 -ContentType 'application/json; charset=utf-8' -Body '{"error":"invalid char or mood"}'
                     continue
                 }

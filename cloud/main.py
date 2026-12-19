@@ -81,7 +81,7 @@ DEFAULT_REWARDS = {
     "totalPearlsEarned": 0,
     "streakDays": 0,
     "lastTrainedDate": "",
-    "byCharacter": {"iron": 0, "hulk": 0, "nailong": 0, "enderman": 0, "examiner": 0},
+    "byCharacter": {"melody": 0, "hulk": 0, "nailong": 0, "enderman": 0, "examiner": 0},
     "vouchers": [
         {"id": "v_small", "tier": "小奖", "title": "自选一个小零食 或 周末多玩 5 分钟我的世界", "cost": 300},
         {"id": "v_medium", "tier": "中奖", "title": "周末多玩 15 分钟我的世界", "cost": 650},
@@ -552,7 +552,7 @@ async def api_gemini_generate(request: Request):
     if not SAFE_MODEL_RE.match(model_name) or not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="Invalid generate payload")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
-    async with httpx.AsyncClient(timeout=90.0) as client:
+    async with httpx.AsyncClient(timeout=120.0) as client:
         r = await client.post(url, params={"key": GEMINI_API_KEY}, json=body)
         return Response(content=r.content, status_code=r.status_code, media_type="application/json")
 

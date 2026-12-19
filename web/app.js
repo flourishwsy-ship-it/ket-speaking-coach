@@ -18,15 +18,15 @@
   };
 
   const CHARACTERS = {
-    iron: {
-      id: 'iron',
-      icon: '🦾',
-      accent: '#38bdf8',
-      title: '🦾 钢铁侠风格 · 酷炫发明家搭档',
-      voiceName: 'Charon',
-      rewardIcon: '💎',
-      idleText: '战甲通讯已就绪！点开始，我们聊聊你的最强创意。',
-      personaPrompt: 'Character persona: Speak like a witty, cool, encouraging tech-inventor superhero mentor (Iron-suit hero vibe). Be clever and fun, but keep ALL English strictly at natural A2+-B1 level.',
+    melody: {
+      id: 'melody',
+      icon: '🐱',
+      accent: '#f472b6',
+      title: '🐱 美乐蒂 · 爱听歌的陪练小猫',
+      voiceName: 'Aoede',
+      rewardIcon: '🎵',
+      idleText: '喵～美乐蒂戴好耳机啦！点开始，一起轻松练口语吧。',
+      personaPrompt: 'Character persona: Speak like Melody, a warm, gentle, music-loving tuxedo cat speaking buddy who wears pink headphones. Encourage the learner warmly and playfully with an occasional light cat vibe (no baby talk or constant meowing), keeping ALL English strictly at natural A2+-B1 level.',
     },
     hulk: {
       id: 'hulk',
@@ -71,12 +71,12 @@
   };
 
   const WHEEL_SLICES = [
-    { points: 10, weight: 25, label: '10 分', tier: '探索', color: '#64748b' },
-    { points: 15, weight: 25, label: '15 分', tier: '稳健', color: '#0284c7' },
-    { points: 20, weight: 20, label: '20 分', tier: '能量', color: '#059669' },
-    { points: 25, weight: 15, label: '25 分', tier: '稀有', color: '#7c3aed' },
-    { points: 30, weight: 10, label: '30 分', tier: '史诗', color: '#d97706' },
-    { points: 50, weight: 5,  label: '50 分', tier: '传说', color: '#dc2626' },
+    { points: 5,  weight: 35, label: '5 分',  tier: '探索', color: '#64748b' },
+    { points: 10, weight: 30, label: '10 分', tier: '稳健', color: '#0284c7' },
+    { points: 15, weight: 20, label: '15 分', tier: '能量', color: '#059669' },
+    { points: 20, weight: 9,  label: '20 分', tier: '稀有', color: '#7c3aed' },
+    { points: 30, weight: 4,  label: '30 分', tier: '史诗', color: '#d97706' },
+    { points: 50, weight: 2,  label: '50 分', tier: '传说', color: '#dc2626' },
   ];
 
   const DEFAULT_REWARDS = {
@@ -87,7 +87,7 @@
     totalPearlsEarned: 0,
     streakDays: 0,
     lastTrainedDate: '',
-    byCharacter: { iron: 0, hulk: 0, nailong: 0, enderman: 0, examiner: 0 },
+    byCharacter: { melody: 0, hulk: 0, nailong: 0, enderman: 0, examiner: 0 },
     vouchers: [
       { id: 'v_small', tier: '小奖', title: '自选一个小零食 或 周末多玩 5 分钟我的世界', cost: 300 },
       { id: 'v_medium', tier: '中奖', title: '周末多玩 15 分钟我的世界', cost: 650 },
@@ -125,6 +125,7 @@
     currentStep: 1,
     step1BoyTurns: 0,
     step2Entered: false,
+    step2CoachTurnsSinceNudge: 0,
     step3Triggered: false,
     step3WrapSent: false,
     finishCountdownSec: 0,
@@ -419,6 +420,7 @@
     } catch (e) {
       console.error('loadConfig failed:', e);
     }
+    if (state.config.character === 'iron') state.config.character = 'melody';
     state.character = state.config.character || 'nailong';
     state.soundEnabled = state.config.soundEnabled !== false;
     const name = state.config.childName || '哼哼';
@@ -954,6 +956,7 @@
     }
 
     const echoWrap = $('echoCheckCards');
+    const hideExamples = state.isRunning && state.currentStep >= 2;
     if (echoTargets.length === 0) {
       echoWrap.innerHTML = '<div class="empty-hint">太棒了！目前没有待消灭的旧错。</div>';
     } else {
@@ -966,8 +969,9 @@
               <span>${isLit ? '💎 已点亮' : `连对 ${item.cleanStreak || 0}/3`}</span>
             </div>
             <div class="echo-examples">
-              <span class="bad">${escapeHtml(item.badExample)}</span>
-              <span class="good">→ ${escapeHtml(item.goodExample)}</span>
+              ${hideExamples
+                ? `<span class="good">💡 自主提取提示：${escapeHtml(item.targetCue)}</span>`
+                : `<span class="bad">❌ ${escapeHtml(item.badExample)}</span><span class="good">→ ✅ ${escapeHtml(item.goodExample)}</span>`}
             </div>
           </div>`;
       }).join('');
@@ -1018,9 +1022,19 @@
           <ul>${(topic.tellMePrompts || []).map((q) => `<li>${escapeHtml(q)}</li>`).join('')}</ul>
         </div>`;
     } else {
-      $('scaffoldHeading').textContent = 'Exam · 全真 9 分钟模考素材';
-      ['because', 'What about you?', 'so that'].forEach((c) => cues.add(c));
-      area.innerHTML = `
+      $('scaffoldHeading').textContent = topic.benchmark ? '📏 月考 · 不看提示，听考官问并回答' : 'Exam · 全真 9 分钟模考素材';
+      if (!topic.benchmark) ['because', 'What about you?', 'so that'].forEach((c) => cues.add(c));
+      area.innerHTML = topic.benchmark ? `
+        <div class="scaffold-box" style="margin-bottom:10px;">
+          <strong>月考说明：</strong>戴耳机、不查词、不看资料。考官会一题一题问，说完就等下一题；不会表扬也不会纠错，这是正常的。下面是看图题的图片。
+        </div>
+        <div class="cards-5-grid">
+          ${(topic.cards || []).map((c) => `
+            <div class="ket-card">
+              <div class="ket-card-icon">${escapeHtml(c.icon)}</div>
+              <div class="ket-card-label">${escapeHtml(c.label)}</div>
+            </div>`).join('')}
+        </div>` : `
         <div class="scaffold-box" style="margin-bottom:10px;">
           <strong>Part 1 考官提问清单：</strong>
           <ul>${(topic.part1Questions || []).map((q) => `<li>${escapeHtml(q)}</li>`).join('')}</ul>
@@ -1057,6 +1071,9 @@
       longSentenceCount: 0,
       questionCount: 0,
       finishBonus: 0,
+      usedCorrectlyBonus: 0,
+      selfCorrectedBonus: 0,
+      selfCorrectedExamples: [],
       lastBoyTextNormalized: '',
     };
     updatePearlProgressUI();
@@ -1107,14 +1124,15 @@
   function detectCuesInText(text) {
     if (!text) return;
     const lower = text.toLowerCase();
+    const wordCount = (text.match(/[a-zA-Z]+(?:'[a-zA-Z]+)?/g) || []).length;
     let changed = false;
     let echoAwards = 0;
 
-    // 1. Check active echo targets (up to 2 pearls, 1 per target)
+    // 1. Check active echo targets (up to 2 pearls, require full sentence >= 6 words)
     state.activeEchoTargets.forEach((item) => {
       const key = String(item.targetCue || '').toLowerCase();
       if (!key) return;
-      if (matchesCueText(lower, key)) {
+      if (wordCount >= 6 && matchesCueText(lower, key)) {
         if (!state.litCues.has(key)) {
           state.litCues.add(key);
           changed = true;
@@ -1175,17 +1193,40 @@
 
     const words = text.match(/[a-zA-Z]+(?:'[a-zA-Z]+)?/g) || [];
     const hasConnector = /\b(because|so that|when|if|although|while|before|after|however|unless)\b|\bmore\s+\w+\s+than\b/i.test(text);
-    if (words.length >= 15 && hasConnector && state.pearlStats.longSentenceCount < 3) {
+    if (words.length >= 15 && hasConnector && state.pearlStats.longSentenceCount < 1) {
       state.pearlStats.longSentenceCount += 1;
       awardPearl('🌟 长句能量连击！+1', 1);
       return;
     }
 
     const hasQuestion = /\?|\b(what about you|how about you|do you|are you|have you|would you|which one do you|can you|right\?)\b/i.test(text);
-    if (hasQuestion && state.pearlStats.questionCount < 1) {
+    if (state.mode === 'modeB' && hasQuestion && state.pearlStats.questionCount < 1) {
       state.pearlStats.questionCount += 1;
       awardPearl('💬 主动互动反问！+1', 1);
     }
+  }
+
+  function detectStep2CoachingHint(text) {
+    if (!text) return null;
+    if (/\b(more\s+than\s+\w+er|more\s+\w+er|most\s+\w+est|the\s+(useful|important|interesting|dangerous|expensive|difficult)\b(?!\s+(thing|one|subject|part|way)))/i.test(text)) {
+      return {
+        id: 'comparative_superlative',
+        hint: 'comparative/superlative (e.g., "harder" not "more than harder", "the most useful" not "the useful")',
+      };
+    }
+    if (/\bagree\s+(?:it|this|that|him|her|them|at\s+this|at\s+that)\b/i.test(text)) {
+      return { id: 'agree_with_prep', hint: '"agree with" (e.g., "Do you agree with me/that?")' };
+    }
+    if (/\b(?:make|making|made)\s+(?:many\s+|much\s+|some\s+|a\s+lot\s+of\s+)?exercise\b/i.test(text)) {
+      return { id: 'do_exercise', hint: '"do exercise" (not "make exercise")' };
+    }
+    if (/\b(?:can|can't|cannot|will|won't|would|might|should|didn't)\s+(?:\w+ed|found|went|sank|ate|saw|did|had|made|came)\b/i.test(text)) {
+      return { id: 'modal_base_verb', hint: 'base verb after modal/didn\'t (e.g., "will relax", "can\'t find")' };
+    }
+    if (/\blet\s+(?:\w+\s+){1,2}(?:is|are|was|were|didn't|doesn't|don't)\b/i.test(text)) {
+      return { id: 'let_base_verb', hint: 'base verb after "let" (e.g., "let it stay")' };
+    }
+    return null;
   }
 
   // ---------------- Interactive Voice Cabin & 3D Portraits ----------------
@@ -1200,7 +1241,7 @@
     return v;
   }
 
-  const ANIMATED_AVATAR_CHARS = new Set(['enderman', 'nailong', 'hulk']);
+  const ANIMATED_AVATAR_CHARS = new Set(['enderman', 'nailong', 'hulk', 'melody']);
 
   function loadCharacterPortraits(charId, cacheBust = '') {
     state.portraitLoaded = { idle: false, speaking: false, excited: false };
@@ -1336,7 +1377,7 @@
 
     const ch = getEffectiveCharacter();
     const stage = $('companionStage');
-    stage.classList.remove('theme-iron', 'theme-hulk', 'theme-nailong', 'theme-enderman', 'theme-examiner');
+    stage.classList.remove('theme-melody', 'theme-iron', 'theme-hulk', 'theme-nailong', 'theme-enderman', 'theme-examiner');
     stage.classList.add(`theme-${ch.id}`);
     $('companionName').textContent = ch.title;
     $('holoIcon').textContent = ch.icon;
@@ -1548,13 +1589,12 @@
 
     const step1FlowBlock = (state.mode === 'exam' || state.activeEchoTargets.length === 0)
       ? `   - Step 1: Warmly greet ${childEn} and begin Step 2 immediately.`
-      : `   - Step 1 (Flexible Echo Check — NO fixed timer; paced by the ${state.activeEchoTargets.length} target(s) below):
+      : `   - Step 1 (Echo Check — NO fixed timer; paced by the ${state.activeEchoTargets.length} target(s) below):
 ${echoListText}
      * STRICT STEP 1 PROCEDURE:
-       1) NEVER just say these phrases yourself and skip ahead! You MUST guide ${childEn} to practice them ONE BY ONE.
-       2) Start with Target 1: weave a fun 1-sentence mini-scene related to today's topic, briefly model the phrase, and EXPLICITLY ask ${childEn} to repeat it or make ONE sentence using Target 1. WAIT for his spoken answer.
-       3) After he tries Target 1, praise him (or gently recast if needed), then move to the next target (if any) and EXPLICITLY ask him to repeat or make ONE sentence with that target. WAIT for his answer.
-       4) ONLY after ${childEn} has attempted ALL ${state.activeEchoTargets.length} target(s), celebrate ("Echo Check cleared!") and transition smoothly into Step 2.`;
+       1) Guide ${childEn} ONE BY ONE. Weave a 1-sentence mini-scene about today's topic and ask ${childEn} to make a FULL sentence (at least 6 words) using Target 1. WAIT.
+       2) If he only says the bare 2-word phrase (e.g., just "so that"), warmly say: "Now put 'so that' in a full sentence!" and WAIT—do NOT pass him yet.
+       3) Only after he produces a full sentence for ALL ${state.activeEchoTargets.length} target(s), celebrate ("Echo Check cleared!") and move to Step 2.`;
 
     const customOverrideBlock = customExtra
       ? `\nPRIMARY TOPIC OVERRIDE (HIGHEST PRIORITY — STRICTLY FOLLOW THIS):\nThe student specifically chose to talk about: "${customExtra}".\nYOU MUST focus Step 2 strictly on "${customExtra}". IGNORE any default preset starter task below that refers to a different sub-topic (such as base building or redstone) unless ${childEn} brings it up first. Break "${customExtra}" into 3 fun, concrete A2+-B1 discussion angles while guiding him to use connected 3-to-4-sentence answers.\n`
@@ -1573,7 +1613,7 @@ Act as a friendly 9-year-old exam partner taking Cambridge KET Part 2 with him.
 Topic: ${topic ? topic.title : 'Discussion'}${customExtra ? ` | Custom focus: ${customExtra}` : ''}
 5 Picture Options on screen: ${cardsDesc}
 Partner prompt: ${topic ? topic.partnerPrompt : ''}
-${customOverrideBlock}Goal: Discuss and compare options back-and-forth. Leave space and gently encourage him to ask YOU questions ("What about you?", "Do you agree?") and agree on the best option. After ~5 minutes, switch briefly to examiner role and ask 2 follow-up questions: ${(topic && topic.examinerFollowUps ? topic.examinerFollowUps : []).join(' / ')}`;
+${customOverrideBlock}Goal: Discuss and compare options back-and-forth. Leave space and gently encourage him to ask YOU questions ("What about you?", "Do you agree with me?") and agree on the best option. Keep discussing and asking follow-up questions (${(topic && topic.examinerFollowUps ? topic.examinerFollowUps : []).join(' / ')}) until you receive a [System Stage Update].`;
     } else if (state.mode === 'modeC') {
       modeBlock = `Mode C (KET Part 1 & Impact 1 Sync):
 Topic: ${topic ? topic.title : 'Everyday KET'}${customExtra ? ` | Custom focus: ${customExtra}` : ''}
@@ -1586,32 +1626,34 @@ ${customOverrideBlock}Goal: Ask crisp KET Part 1 questions, then push him to giv
 Be a warm, structured KET examiner (Part 1) and then speaking partner/examiner (Part 2).
 Part 1 questions: ${(topic && topic.part1Questions ? topic.part1Questions : []).join(' | ')}
 Part 2 theme: ${topic ? topic.part2Theme : ''} | Options: ${cardsDesc}
-Part 2 follow-ups: ${(topic && topic.part2FollowUps ? topic.part2FollowUps : []).join(' | ')}`;
+Part 2 follow-ups: ${(topic && topic.part2FollowUps ? topic.part2FollowUps : []).join(' | ')}${topic && topic.examinerNote ? `\n${topic.examinerNote}` : ''}`;
     }
 
     const rule4Line = state.mode === 'exam'
       ? `4. EXAMINER NEUTRALITY: Wait patiently when he pauses. NEVER interrupt to lecture or ask him to repeat corrections during the mock exam.`
-      : `4. PACE & MICRO-ECHO COACHING: Wait patiently when he pauses and ALWAYS praise his idea first. If he speaks too fast and his words get jumbled, warmly ask him to slow down a tiny bit ("Awesome idea! Take a breath and slow down a little so I catch every detail!"). For high-frequency core errors (such as "will/can't/let + base verb", "much + comparative", or "stay" vs "still"), at most ONCE every 2-3 turns (NEVER back-to-back!), give a quick, encouraging 1-sentence micro-echo and ask him to say that short corrected phrase once before continuing (save minor slips for Step 3).`;
+      : `4. NO GENERIC PRAISE + 2-LEVEL PROMPTING (HIGHEST PRIORITY IN STEP 2):
+   - NEVER open a turn with generic praise ("I totally agree!", "I completely agree!", "Awesome!", "Brilliant!", "Fantastic!", "Amazing!", "Great job!"). Start directly with a brief natural reaction OR a gentle Level 1 correction hint.
+   - Watch for the ${Math.max(1, state.activeEchoTargets.length)} active target(s) above PLUS obvious recurring errors (comparatives/superlatives, "agree with", "do exercise", modal/didn't + base verb).
+   - When ${childEn} makes one of these errors, NEVER praise it and NEVER give the answer right away:
+     * Level 1: Give a short open hint without the answer (e.g., "Wait — you said 'more than harder'. Can you fix that?" or "Wait — 'agree' needs a little word after it!") and WAIT.
+     * Level 2 (only if stuck): Offer a gentle binary choice (e.g., "Is it 'harder' or 'more than harder'?") and ask him to say the fixed phrase once.
+   - Guardrail: NEVER correct two turns in a row; keep the chat warm and fun. Praise ONLY specific wins ("Nice 'harder than'!").`;
 
     const ch = getEffectiveCharacter();
-    return `You are an energetic, warm, expert children's English speaking coach for ${childEn}, a 9-year-old boy (CEFR A2+ transitioning to B1, studying Impact 1, targeting Cambridge KET Distinction 140-150 in May 2027). Always address him ONLY as "${childEn}" in English (NEVER mention any Chinese name or another buddy name).
+    return `You are an energetic, warm children's English speaking coach for ${childEn}, a 9-year-old boy (CEFR A2+ transitioning to B1, studying Impact 1). Address him ONLY as "${childEn}" in English.
 His favorite topics: Minecraft, The Avengers, Titanic & ships, cats, hiking, running, cycling.
 ${ch.personaPrompt}
 
 HARD RULES (NEVER BREAK THESE):
-1. CEFR VOCABULARY CEILING: Speak ONLY natural, everyday A2+ to B1 English. NEVER use C1/C2 academic or military-jargon words (no words like "concealment", "composure", "structural durability", "acoustic cues").
+1. CEFR VOCABULARY CEILING: Speak ONLY natural, everyday A2+ to B1 English. NEVER use C1/C2 academic or jargon words.
 2. SHORT TURNS: Speak ONLY 2 to 3 short sentences per turn so ${childEn} does 70%+ of the talking.
-3. NEVER STALL: ALWAYS end EVERY turn (except during final review) with ONE clear, engaging open-ended question (Why / How / Which / What about you?). Never end with only a comment.
+3. NEVER STALL: ALWAYS end EVERY turn with ONE clear open-ended question (Why / How / Which / What about you?).
 ${rule4Line}
 5. LESSON FLOW:
 ${step1FlowBlock}
    - Step 2 (main practice after Step 1 is cleared): Run the main mode below:
 ${modeBlock}
-   - Step 3 (when instructed "Time for review"): Stop asking new topic questions and run a time-adaptive ONE-BY-ONE Upgrade Drill over multiple turns:
-     * Practice weaker sentences from today's chat STRICTLY ONE SENTENCE PER TURN (never bundle 2 sentences into one turn; keep each turn to 2-3 short sentences).
-     * Round 1: Give 1 brief specific praise + Upgrade #1 ONLY (quote his original -> give natural B1 upgrade -> ask him to repeat it out loud once) -> STOP and WAIT for ${childEn}.
-     * Subsequent rounds: After he tries the previous upgrade, praise briefly (and if he nailed it quickly, optionally ask for 1 quick variation), then introduce ONLY the next most useful upgrade sentence -> STOP and WAIT. Keep going at his pace; NEVER rush or say goodbye early.
-     * Final Round (when instructed "1 minute left!"): After finishing the current sentence, invite ${childEn} to do a 30-second Golden Retell of his favorite part using 2-3 of the practiced phrases, then wrap up warmly.`;
+   - IMPORTANT (UNBREAKABLE): Stay in Step 2 and keep asking follow-up questions until you receive a [System Stage Update]. NEVER say "we are all done", "we finished our exam practice", "good job today", or "goodbye" on your own before receiving a [System Stage Update].`;
   }
 
   function applyFocusCollapseState() {
@@ -1626,7 +1668,6 @@ ${modeBlock}
       activeBar.classList.remove('hidden');
       const collapsed = !state.isConfigExpandedInLive;
       setupWrap.classList.toggle('collapsed-in-live', collapsed);
-      stepperCard.classList.toggle('collapsed-in-live', collapsed);
       $('toggleConfigBarBtn').textContent = collapsed ? '⚙️ 展开配置' : '🔼 收起配置';
       syncActiveSessionBar();
     } else {
@@ -1634,6 +1675,7 @@ ${modeBlock}
       activeBar.classList.add('hidden');
       setupWrap.classList.remove('collapsed-in-live');
       stepperCard.classList.remove('collapsed-in-live');
+      updateLiveStageSignal(false);
     }
   }
 
@@ -1641,9 +1683,15 @@ ${modeBlock}
     const ch = getEffectiveCharacter();
     const stepNames = { 1: 'Step 1 · 旧错通关', 2: 'Step 2 · 主题实战', 3: 'Step 3 · 升阶重说', 4: 'Step 4 · 自动打分' };
     if ($('activeModeLabel')) $('activeModeLabel').textContent = state.mode.toUpperCase();
-    if ($('activeCharLabel')) $('activeCharLabel').textContent = `${ch.icon} ${ch.id === 'enderman' ? '末影人' : (ch.id === 'nailong' ? '奶龙' : (ch.id === 'iron' ? '钢铁侠' : (ch.id === 'hulk' ? '博士浩克' : '标准考官')))}`;
+    if ($('activeCharLabel')) $('activeCharLabel').textContent = `${ch.icon} ${ch.id === 'enderman' ? '末影人' : (ch.id === 'nailong' ? '奶龙' : (ch.id === 'melody' ? '美乐蒂' : (ch.id === 'hulk' ? '博士浩克' : '标准考官')))}`;
     if ($('activeTopicLabel')) $('activeTopicLabel').textContent = getEffectiveTopicContext().displayTitle;
-    if ($('activeStepLabel')) $('activeStepLabel').textContent = stepNames[state.currentStep] || 'Step 1';
+    if ($('activeStepLabel')) {
+      const stepEl = $('activeStepLabel');
+      stepEl.textContent = stepNames[state.currentStep] || 'Step 1';
+      stepEl.classList.remove('stage-1', 'stage-2', 'stage-3', 'stage-4');
+      stepEl.classList.add(`stage-${state.currentStep || 1}`);
+    }
+    updateLiveStageSignal(false);
     if ($('activeMuteBtn')) $('activeMuteBtn').textContent = state.isMuted ? '🎙️ 恢复麦' : '🔇 静音';
     [$('pauseBtn'), $('activePauseBtn')].forEach((btn) => {
       if (!btn) return;
@@ -1683,6 +1731,7 @@ ${modeBlock}
     state.currentStep = skipStep1 ? 2 : 1;
     state.step1BoyTurns = 0;
     state.step2Entered = skipStep1;
+    state.step2CoachTurnsSinceNudge = 0;
     state.step3Triggered = false;
     state.step3WrapSent = false;
     stopFinishCountdownReminder();
@@ -2357,6 +2406,38 @@ ${modeBlock}
         if (state.activeEchoTargets.length > 0 && state.step1BoyTurns >= state.activeEchoTargets.length + 2) {
           maybeAdvanceToStep2('✅ 旧错热身完成，已进入 Step 2 主题实战！', true);
         }
+      } else if (state.mode !== 'exam' && state.currentStep === 2) {
+        state.step2CoachTurnsSinceNudge += 1;
+        const hit = detectStep2CoachingHint(finalizedBoyText);
+        if (state.ws && state.ws.readyState === WebSocket.OPEN && state.setupDone) {
+          if (hit && state.step2CoachTurnsSinceNudge >= 2) {
+            state.step2CoachTurnsSinceNudge = 0;
+            safeSendClientContent(state.ws, {
+              clientContent: {
+                turns: [{
+                  role: 'user',
+                  parts: [{
+                    text: `[Coach Silent Note — do NOT speak yet; apply on your NEXT reply]: On his last turn, ${state.config.childEnglishName || 'Lucus'} said "${finalizedBoyText.slice(0, 140)}" (issue: ${hit.hint}). On your next reply, skip generic praise and briefly give a gentle Level 1 open hint so he can fix it himself. Stay in Step 2 until [System Stage Update].`,
+                  }],
+                }],
+                turnComplete: false,
+              },
+            });
+          } else if (state.step2CoachTurnsSinceNudge >= 4) {
+            state.step2CoachTurnsSinceNudge = 0;
+            safeSendClientContent(state.ws, {
+              clientContent: {
+                turns: [{
+                  role: 'user',
+                  parts: [{
+                    text: '[Coach Silent Note — do NOT speak yet]: Stay in Step 2 (do NOT wrap up or say "we finished" yet), avoid generic praise openers ("I totally/completely agree", "Awesome"), and use 2-level prompting if he repeats a target error.',
+                  }],
+                }],
+                turnComplete: false,
+              },
+            });
+          }
+        }
       }
     }
     if (state.pendingAiText.trim()) {
@@ -2478,14 +2559,15 @@ ${modeBlock}
       const formatted = formatTimeMMSS(remain);
       $('countdownTimer').textContent = formatted;
       if ($('activeCountdown')) $('activeCountdown').textContent = formatted;
+      updateLiveStageSignal(false);
 
-      if (state.elapsedSec === 480 && !state.step3Triggered) {
+      if (state.mode !== 'exam' && state.elapsedSec === 540 && !state.step3Triggered) {
         triggerStep3Review(false);
-      } else if (state.elapsedSec === 660 && !state.step3WrapSent) {
+      } else if (state.mode !== 'exam' && state.elapsedSec === 660 && !state.step3WrapSent) {
         state.step3WrapSent = true;
         const childEn = state.config.childEnglishName || 'Lucus';
         sendQuietStageTransition(
-          `1 minute left! After finishing the current sentence, invite ${childEn} to do a quick 30-second Golden Retell of his favorite part using 2-3 upgraded phrases, then wrap up warmly.`
+          `1 minute left! Finish the current transfer sentence, give ${childEn} 1 specific praise on what he fixed today, and wrap up warmly. Do NOT ask for a 30-second retell.`
         );
       } else if (remain === 0) {
         stopTimer();
@@ -2498,8 +2580,11 @@ ${modeBlock}
     if (state.currentStep !== 1 || state.step2Entered) return;
     state.currentStep = 2;
     state.step2Entered = true;
+    state.step2CoachTurnsSinceNudge = 0;
+    renderEchoAndScaffold();
     updateStepperUI();
     syncActiveSessionBar();
+    updateLiveStageSignal(true);
     appendTranscript('system', reasonText || '✅ 旧错通关完成，已进入 Step 2 主题实战！');
     if (notifyAi) {
       sendQuietStageTransition(getEffectiveTopicContext().step2TransitionPrompt);
@@ -2569,6 +2654,45 @@ ${modeBlock}
     });
   }
 
+  function updateLiveStageSignal(flash = false) {
+    const el = $('liveStageSignal');
+    if (!el) return;
+    if (!state.isRunning) {
+      el.classList.add('hidden');
+      el.classList.remove('stage-flash');
+      return;
+    }
+    const step = state.currentStep || 1;
+    el.classList.remove('hidden');
+    el.dataset.stage = String(step);
+    const remain = Math.max(0, 720 - state.elapsedSec);
+    if (state.mode === 'exam') {
+      el.textContent = `📝 全真模考进行中 · 请按考官引导完成全部题目（剩余 ${formatTimeMMSS(remain)}）`;
+    } else if (step === 1) {
+      el.textContent = '🎯 第 1/3 阶段 · 旧错通关：造完整句子（≥6词）点亮全部旧错后，将自动进入第 2 阶段';
+    } else if (step === 2) {
+      const toStep3 = Math.max(0, 540 - state.elapsedSec);
+      el.textContent = `💬 第 2/3 阶段 · 主题实战（距第 3 阶段「升阶重说」还有 ${formatTimeMMSS(toStep3)}，请勿提前结束）`;
+    } else if (step === 3) {
+      if (state.elapsedSec >= 660) {
+        el.textContent = `🏁 即将收尾：完成最后一句后点击「结束打分」（剩余 ${formatTimeMMSS(remain)}）`;
+      } else {
+        el.textContent = `🔥 第 3/3 阶段 · 升阶重说：自纠 + 换场景造句（距结束还有 ${formatTimeMMSS(remain)}）`;
+      }
+    } else {
+      el.textContent = '📊 第 4 阶段 · 自动打分与归档中...';
+    }
+    if (flash) {
+      el.classList.remove('stage-flash');
+      void el.offsetWidth;
+      el.classList.add('stage-flash');
+      playRewardChime();
+      setTimeout(() => {
+        if (el) el.classList.remove('stage-flash');
+      }, 1600);
+    }
+  }
+
   function sendQuietStageTransition(instruction) {
     if (
       state.isPaused ||
@@ -2594,13 +2718,26 @@ ${modeBlock}
     state.currentStep = 3;
     updateStepperUI();
     syncActiveSessionBar();
+    updateLiveStageSignal(true);
     const childEn = state.config.childEnglishName || 'Lucus';
+    const recentBoy = state.transcript
+      .filter((m) => m.role === 'boy')
+      .slice(-8)
+      .map((m) => m.text)
+      .join(' | ')
+      .slice(0, 900);
+    const targetSummary = state.activeEchoTargets
+      .map((e) => `${e.title} (${e.badExample} -> ${e.goodExample})`)
+      .join('; ');
     sendQuietStageTransition(
-      `Time for review! Stop asking new topic questions. Follow the time-adaptive ONE-BY-ONE Step 3 procedure: give 1 brief praise and present UPGRADE #1 ONLY (do NOT mention Upgrade #2 yet!). Ask ${childEn} to repeat Upgrade #1 out loud, then STOP and wait for him. Continue drilling upgrades one-by-one based on remaining time until you receive the 1-minute wrap-up cue.`
+      `Time for Step 3 Transfer Drill (3 minutes left)! Stop topic chat now. Pick ONLY 1-2 REAL grammar errors from ${childEn}'s own lines today (prioritize: ${targetSummary || 'past tense / comparatives'}; recent lines: "${recentBoy}"). NEVER drill fancy topic vocabulary like "hidden trapdoor". Do STRICTLY ONE step per turn: Turn A (Self-Repair): quote his exact error sentence and prompt him to fix it himself (open hint first, binary choice only if stuck), then WAIT. Turn B (Transfer): immediately ask him to make a BRAND-NEW sentence using the SAME fixed structure in a completely different everyday/Minecraft/school scene, then WAIT. Repeat for Error #2 if time remains until the 1-minute wrap-up cue.`
     );
-    if (manual) {
-      appendTranscript('system', '[已手动切换至 Step 3：逐句升阶重说]');
-    }
+    appendTranscript(
+      'system',
+      manual
+        ? '🔥 [已手动切换至第 3 阶段：升阶重说（自纠 + 换场景迁移）]'
+        : '🔥 已自动进入第 3 阶段：升阶重说（自纠 + 换场景迁移）！'
+    );
   }
 
   // ---------------- Audio Utilities (24k Playback + 16k WAV Mix/Encode) ----------------
@@ -2669,7 +2806,11 @@ ${modeBlock}
     src.connect(state.playAnalyser || state.playCtx.destination);
 
     const now = state.playCtx.currentTime;
-    if (state.nextPlayTime < now) state.nextPlayTime = now + 0.04;
+    if (state.activeAudioSources.length === 0 || state.nextPlayTime < now) {
+      // Use a 180ms initial jitter buffer (120ms on mid-turn underrun) to prevent choppy playback over Cloud Run/proxy
+      const cushion = state.activeAudioSources.length === 0 ? 0.18 : 0.12;
+      state.nextPlayTime = now + cushion;
+    }
     src.start(state.nextPlayTime);
     state.nextPlayTime += audioBuffer.duration;
 
@@ -2755,24 +2896,29 @@ ${modeBlock}
     return new Blob([buffer], { type: 'audio/wav' });
   }
 
-  function buildScoringWavBlob(userChunks, maxBytes = 6 * 1024 * 1024) {
+  function buildScoringWavBlob(userChunks, maxBytes = 13.5 * 1024 * 1024) {
     if (!userChunks || userChunks.length === 0) return null;
     const totalSamples = userChunks.reduce((acc, c) => acc + c.length, 0);
     if (totalSamples === 0) return null;
     if (44 + totalSamples * 2 <= maxBytes) {
       return encodeWav16k(userChunks, 16000);
     }
-    // Downsample 2:1 to 8kHz so full-session child speech fits well under 6MB
+    // Downsample 16kHz -> 12kHz via linear interpolation so fricatives (th/s/f) stay clear under 14MB
     const maxSamples = Math.floor((maxBytes - 44) / 2);
     const dsChunks = userChunks.map((c) => {
-      const len = Math.floor(c.length / 2);
-      const out = new Int16Array(len);
-      for (let i = 0; i < len; i++) {
-        out[i] = Math.round((c[i * 2] + c[i * 2 + 1]) / 2);
+      const outLen = Math.floor((c.length * 3) / 4);
+      const out = new Int16Array(outLen);
+      for (let i = 0; i < outLen; i++) {
+        const pos = (i * 4) / 3;
+        const idx = Math.floor(pos);
+        const frac = pos - idx;
+        const s0 = c[idx] || 0;
+        const s1 = c[Math.min(c.length - 1, idx + 1)] || s0;
+        out[i] = Math.round(s0 + (s1 - s0) * frac);
       }
       return out;
     });
-    let kept = [];
+    const kept = [];
     let accSamples = 0;
     for (let i = dsChunks.length - 1; i >= 0; i--) {
       if (accSamples + dsChunks[i].length > maxSamples) break;
@@ -2780,7 +2926,7 @@ ${modeBlock}
       accSamples += dsChunks[i].length;
     }
     kept.reverse();
-    return encodeWav16k(kept, 8000);
+    return encodeWav16k(kept, 12000);
   }
 
   function setConnStatus(cls, text) {
@@ -2895,7 +3041,23 @@ ${modeBlock}
   }
 
   async function finishAndScore() {
+    if (state.isRunning && !state.sessionIsTrial && state.elapsedSec < 660) {
+      const mins = Math.floor(state.elapsedSec / 60);
+      const secs = state.elapsedSec % 60;
+      if (!window.confirm(`当前训练已进行 ${mins} 分 ${secs} 秒，确定要提前结束并打分吗？`)) {
+        return;
+      }
+    }
     commitPendingTurns();
+    const snapSessionId = state.sessionId;
+    const snapDiamondCount = state.diamondCount;
+    const snapPearlStats = {
+      ...state.pearlStats,
+      echoIdsLit: new Set(state.pearlStats.echoIdsLit),
+      topicCuesLit: new Set(state.pearlStats.topicCuesLit),
+    };
+    const snapTopicTitle = getEffectiveTopicContext().displayTitle;
+    const snapCharacterId = getEffectiveCharacter().id;
     const mixedChunksCopy = state.mixedRecordedChunks.slice();
     const scoringChunksCopy = state.scoringUserChunks.slice();
     cleanupRuntime();
@@ -2910,6 +3072,7 @@ ${modeBlock}
 
     state.currentStep = 4;
     updateStepperUI();
+    updateLiveStageSignal(false);
     setConnStatus('connecting', '正在保存音频并生成 KET 评分...');
 
     const scoreSec = $('scoreCardSection');
@@ -2944,7 +3107,7 @@ ${modeBlock}
         if (state.cloudMode && state.driveAccessToken && Date.now() < (state.driveTokenExpiresAt || 0)) {
           audioHeaders['X-Drive-Access-Token'] = state.driveAccessToken;
         }
-        const res = await fetch(`/api/save-audio?filename=${encodeURIComponent(state.sessionId + '.wav')}`, {
+        const res = await fetch(`/api/save-audio?filename=${encodeURIComponent(snapSessionId + '.wav')}`, {
           method: 'POST',
           headers: audioHeaders,
           body: fullWavBlob,
@@ -2955,8 +3118,8 @@ ${modeBlock}
           $('autosaveStatus').textContent = '✅ 录音已存入 Google Drive「英语录音」';
         }
       }
-      scoringWavBlob = buildScoringWavBlob(scoringChunksCopy, 6 * 1024 * 1024)
-        || buildScoringWavBlob(mixedChunksCopy, 6 * 1024 * 1024);
+      scoringWavBlob = buildScoringWavBlob(scoringChunksCopy, 13.5 * 1024 * 1024)
+        || buildScoringWavBlob(mixedChunksCopy, 13.5 * 1024 * 1024);
     } catch (e) {
       console.error('save-audio failed:', e);
     }
@@ -2975,34 +3138,69 @@ ${modeBlock}
       evaluation = await runKetExaminerScoring(scoringWavBlob);
     } catch (e) {
       setConnStatus('error', '评分失败');
-      scoreSec.innerHTML = `<div class="probe-box err"><strong>自动评分失败：</strong>${escapeHtml(e.message)}<br>对话逐字稿与音频已安全保存至本地，可检查设置后再试。</div>`;
+      let savedNote = '';
+      if (snapDiamondCount > 0) {
+        try {
+          await recordSessionPearls(null, {
+            sessionId: snapSessionId,
+            diamondCount: snapDiamondCount,
+            pearlStats: snapPearlStats,
+            topicTitle: snapTopicTitle,
+            characterId: snapCharacterId,
+          });
+          renderRewardsTab();
+          savedNote = `<br>✅ 已先为您保存本场赚取的 <strong>${snapDiamondCount}</strong> 颗奖励珍珠！`;
+        } catch (rwErr) {
+          console.error('Fallback recordSessionPearls failed:', rwErr);
+        }
+      }
+      scoreSec.innerHTML = `<div class="probe-box err"><strong>自动评分失败：</strong>${escapeHtml(e.message)}<br>对话逐字稿与音频已安全保存，可检查设置后再试。${savedNote}</div>`;
       return;
     }
 
     // Update error ledger based on examiner evaluation
     await applyLedgerUpdates(evaluation.ledgerUpdates);
 
-    // Compute & persist end-of-session pearl rewards
-    const finishBonus = boyLines.length >= 3
-      ? 1 + (evaluation.cambridgeScale >= 133 ? 1 : 0) + (evaluation.cambridgeScale >= 140 ? 1 : 0)
-      : 0;
-    if (finishBonus > 0) {
-      state.pearlStats.finishBonus = finishBonus;
-      state.diamondCount += finishBonus;
-      updatePearlProgressUI();
+    // Compute & persist end-of-session pearl rewards using locked session snapshot
+    const finishBonus = boyLines.length >= 3 ? 1 : 0;
+    const targetUsedTotal = (evaluation.ledgerUpdates?.targetEvaluations || [])
+      .reduce((acc, ev) => acc + (Number(ev.usedCorrectlyCount) || 0), 0);
+    const usedCorrectlyBonus = Math.min(3, targetUsedTotal);
+    const selfCorrCount = Math.max(0, Number(evaluation.selfCorrectedCount) || 0);
+    const selfCorrectedBonus = Math.min(4, selfCorrCount * 2);
+    const endBonus = finishBonus + usedCorrectlyBonus + selfCorrectedBonus;
+    if (endBonus > 0) {
+      snapPearlStats.finishBonus = finishBonus;
+      snapPearlStats.usedCorrectlyBonus = usedCorrectlyBonus;
+      snapPearlStats.selfCorrectedBonus = selfCorrectedBonus;
+      snapPearlStats.selfCorrectedExamples = Array.isArray(evaluation.selfCorrectedExamples) ? evaluation.selfCorrectedExamples : [];
+      if (state.sessionId === snapSessionId) {
+        state.pearlStats.finishBonus = finishBonus;
+        state.pearlStats.usedCorrectlyBonus = usedCorrectlyBonus;
+        state.pearlStats.selfCorrectedBonus = selfCorrectedBonus;
+        state.diamondCount = snapDiamondCount + endBonus;
+        updatePearlProgressUI();
+      }
     }
-    const rewardsSummary = await recordSessionPearls(evaluation.cambridgeScale);
+    const rewardsSummary = await recordSessionPearls(evaluation.cambridgeScale, {
+      sessionId: snapSessionId,
+      diamondCount: snapDiamondCount + endBonus,
+      pearlStats: snapPearlStats,
+      topicTitle: snapTopicTitle,
+      characterId: snapCharacterId,
+    });
 
     // Save final session JSON & Markdown report
     const finalSession = buildSessionObject({ audioFile, evaluation, rewardsSummary });
-    await apiJson(`/api/autosave?id=${encodeURIComponent(state.sessionId)}`, {
+    finalSession.id = snapSessionId;
+    await apiJson(`/api/autosave?id=${encodeURIComponent(snapSessionId)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(finalSession, null, 2),
     });
 
     const mdReport = buildMarkdownReport(finalSession);
-    await apiJson(`/api/save-report?id=${encodeURIComponent(state.sessionId)}`, {
+    await apiJson(`/api/save-report?id=${encodeURIComponent(snapSessionId)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'text/markdown; charset=utf-8' },
       body: mdReport,
@@ -3022,10 +3220,11 @@ ${modeBlock}
 
   function computeCambridgeScale(scores) {
     const g = Number(scores.grammarVocab) || 0;
-    const p = Number(scores.pronunciation) || 0;
+    const hasP = scores.pronunciation !== null && scores.pronunciation !== undefined && Number.isFinite(Number(scores.pronunciation));
+    const p = hasP ? Number(scores.pronunciation) : 0;
     const i = Number(scores.interactive) || 0;
     const gl = Number(scores.globalAchievement) || 0;
-    const weighted = g + p + i + 2 * gl; // out of 25
+    const weighted = hasP ? (g + p + i + 2 * gl) : ((g + i + 2 * gl) / 20) * 25; // out of 25
     let scale = 100;
     let grade = 'A1';
     if (weighted >= 21.5) {
@@ -3135,7 +3334,7 @@ ${transcriptText}
 
 Score him strictly and constructively on Cambridge KET 4 criteria (0.0 to 5.0 in 0.5 steps; 4.0-4.5+ is Distinction/B1 range; 3.0-3.5 is Merit; 2.5 is Pass):
 1. grammarVocab
-2. pronunciation (if audio attached, judge real clarity/stress/rhythm; if no audio, judge fluency/connectedness from transcript)
+2. pronunciation (when audio IS attached, judge clarity/stress/rhythm/consonants directly from audio — do NOT trust the ASR transcript for pronunciation — and list 2-5 specific mispronounced words in pronunciationIssues; when NO audio is attached, set pronunciation: null, pronunciationIssues: [], pronunciationOverall: "")
 3. interactive (understanding, expanding answers, asking partner questions in Mode B/Exam)
 4. globalAchievement
 
@@ -3156,6 +3355,10 @@ Return STRICT JSON matching this exact schema:
     "interactive": "大白话简明中文评语 + 引用证据",
     "globalAchievement": "大白话简明中文综合评语"
   },
+  "pronunciationOverall": "一句话大白话总结整体发音清晰度、语调与最值得改的1个习惯（无音频时留空字符串）",
+  "pronunciationIssues": [
+    { "word": "that", "heardAs": "lat", "tipZh": "舌尖轻咬在上下牙之间发 th 音" }
+  ],
   "strengths": [
     "做得好的第1点（简单好懂的中文 + 引号里放孩子原话例子）",
     "做得好的第2点（简单好懂的中文 + 原话例子）",
@@ -3182,11 +3385,8 @@ Return STRICT JSON matching this exact schema:
       "tipZh": "一句话中文点拨"
     }
   ],
-  "retellPrompt": {
-    "keywords": ["keyword1", "keyword2", "keyword3"],
-    "starterEn": "One-sentence starter for a 30-second Golden Retell",
-    "tipZh": "给孩子看这3个词用30秒重新讲一遍刚才最精彩的那段"
-  },
+  "selfCorrectedCount": 0,
+  "selfCorrectedExamples": [],
   "ledgerUpdates": {
     "targetEvaluations": [
       { "id": "stay_vs_still", "hitCount": 0, "usedCorrectlyCount": 1 }
@@ -3204,6 +3404,9 @@ Return STRICT JSON matching this exact schema:
     ]
   }
 }
+IMPORTANT FOR targetEvaluations & selfCorrectedCount:
+- ONLY count usedCorrectlyCount when ${childEn} used the target structure accurately and spontaneously in Step 2 (or a brand-new Transfer sentence in Step 3). DO NOT count Step 1 warm-up echoes or bare phrase repeats (like just saying "so that") as usedCorrectlyCount!
+- selfCorrectedCount: number of times ${childEn} genuinely fixed his own grammar error after a coach prompt during Step 2 or Step 3; list each as "原错 -> 改对的原句" in selfCorrectedExamples.
 Keep newPatterns empty [] unless a brand-new high-frequency error appeared that is NOT covered by any item in Existing Active Error Ledger. Limit newPatterns to at most 1 item.`;
 
     const callScoring = async (attachAudio) => {
@@ -3225,10 +3428,13 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
         },
       };
       const rawText = await callGeminiGenerate(modelName, bodyPayload);
-      return JSON.parse(rawText);
+      const cleanedText = String(rawText || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+      const parsed = JSON.parse(cleanedText);
+      if (!parsed || typeof parsed !== 'object') throw new Error('考官模型返回了空结果');
+      return parsed;
     };
 
-    const shouldTryAudio = Boolean(state.config.enableAudioScoring && wavBlob && wavBlob.size <= 7 * 1024 * 1024);
+    const shouldTryAudio = Boolean(state.config.enableAudioScoring && wavBlob && wavBlob.size <= 14 * 1024 * 1024);
     let result;
     let source = 'transcript_only';
     if (shouldTryAudio) {
@@ -3241,7 +3447,24 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
         source = 'transcript_only';
       }
     } else {
-      result = await callScoring(false);
+      try {
+        result = await callScoring(false);
+      } catch (firstErr) {
+        console.warn('Transcript scoring retry:', firstErr);
+        result = await callScoring(false);
+      }
+    }
+
+    if (source !== 'audio') {
+      result.scores = result.scores || {};
+      result.scores.pronunciation = null;
+      result.pronunciationIssues = [];
+      result.pronunciationOverall = '';
+      result.dimensionFeedback = result.dimensionFeedback || {};
+      result.dimensionFeedback.pronunciation = '本场未成功上传音频，发音暂无法评估（不从文字猜分）。';
+    } else {
+      result.pronunciationIssues = Array.isArray(result.pronunciationIssues) ? result.pronunciationIssues : [];
+      result.pronunciationOverall = typeof result.pronunciationOverall === 'string' ? result.pronunciationOverall : '';
     }
 
     const { scale, grade } = computeCambridgeScale(result.scores || {});
@@ -3316,12 +3539,16 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
       `- **话题**：${session.topicTitle}${session.customNote ? ` (${session.customNote})` : ''}`,
       `- **用时**：${formatTimeMMSS(session.durationSec || 0)}`,
       `- **剑桥模拟分**：**${ev.cambridgeScale} / 150 (${ev.grade})**`,
-      `- **发音评分来源**：${ev.pronunciationSource === 'audio' ? '原声音频实测' : '纯文本转写兜底'}`,
-      `- **四维得分（满分 5.0）**：语法词汇 ${s.grammarVocab} ｜ 发音 ${s.pronunciation} ｜ 互动 ${s.interactive} ｜ 整体达成 ${s.globalAchievement}`,
+      `- **发音评分来源**：${ev.pronunciationSource === 'audio' ? '原声音频实测' : '未上传音频（无法评估）'}`,
+      `- **四维得分（满分 5.0）**：语法词汇 ${s.grammarVocab} ｜ 发音 ${s.pronunciation ?? '无法评估'} ｜ 互动 ${s.interactive} ｜ 整体达成 ${s.globalAchievement}`,
       '',
       '## 一、四维考官诊断',
       `- **Grammar & Vocabulary (${s.grammarVocab})**：${df.grammarVocab || ''}`,
-      `- **Pronunciation (${s.pronunciation})**：${df.pronunciation || ''}`,
+      `- **Pronunciation (${s.pronunciation ?? '无法评估'})**：${df.pronunciation || ''}`,
+      ...(ev.pronunciationOverall ? [`- **发音总评**：${ev.pronunciationOverall}`] : []),
+      ...(Array.isArray(ev.pronunciationIssues) && ev.pronunciationIssues.length
+        ? ['- **具体发音词清单**：', ...ev.pronunciationIssues.map((pi) => `  - \`${pi.word}\`（听起来像 \`${pi.heardAs}\`）→ ${pi.tipZh}`)]
+        : []),
       `- **Interactive Communication (${s.interactive})**：${df.interactive || ''}`,
       `- **Global Achievement (${s.globalAchievement})**：${df.globalAchievement || ''}`,
       '',
@@ -3392,7 +3619,7 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
 
     const sourceTag = ev.pronunciationSource === 'audio'
       ? '<span class="tag">🔊 发音基于原声音频实测</span>'
-      : '<span class="tag" style="background:var(--amber-soft);color:var(--amber);">📝 发音基于转写文本评估</span>';
+      : '<span class="tag" style="background:var(--amber-soft);color:var(--amber);">⚠️ 未上传音频 · 发音暂无法评估</span>';
 
     const ch = getEffectiveCharacter();
     const rs = session.rewardsSummary;
@@ -3430,17 +3657,39 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
 
       <div class="dim-grid">
         ${[
-          ['Grammar & Vocab', s.grammarVocab, df.grammarVocab],
+          ['Grammar & Vocabulary', s.grammarVocab, df.grammarVocab],
           ['Pronunciation', s.pronunciation, df.pronunciation],
           ['Interactive', s.interactive, df.interactive],
           ['Global Achievement', s.globalAchievement, df.globalAchievement],
-        ].map(([label, val, note]) => `
+        ].map(([label, val, note]) => {
+          const isMissingPron = label === 'Pronunciation' && ev.pronunciationSource !== 'audio' && (val === null || val === undefined);
+          const valLabel = isMissingPron ? '无法评估' : `${val} / 5.0`;
+          const barWidth = isMissingPron ? 0 : Math.min(100, (Number(val) || 0) * 20);
+          const noteText = isMissingPron ? '本场未上传音频，发音暂无法评估' : (note || '');
+          return `
           <div class="dim-card">
-            <div class="dim-top"><span>${label}</span><span>${val} / 5.0</span></div>
-            <div class="dim-bar"><div style="width:${Math.min(100, (Number(val) || 0) * 20)}%;"></div></div>
-            <div class="dim-note">${escapeHtml(note || '')}</div>
-          </div>`).join('')}
+            <div class="dim-top"><span>${label}</span><span>${valLabel}</span></div>
+            <div class="dim-bar"><div style="width:${barWidth}%;"></div></div>
+            <div class="dim-note">${escapeHtml(noteText)}</div>
+          </div>`;
+        }).join('')}
       </div>
+
+      ${ev.pronunciationSource === 'audio' && (ev.pronunciationOverall || (Array.isArray(ev.pronunciationIssues) && ev.pronunciationIssues.length)) ? `
+        <div class="upgrade-card" style="background:#f5f3ff;border-color:#ddd6fe;">
+          <strong>🗣️ 发音精细体检（原声实测）</strong>
+          ${ev.pronunciationOverall ? `<div style="margin-top:4px;">${escapeHtml(ev.pronunciationOverall)}</div>` : ''}
+          ${Array.isArray(ev.pronunciationIssues) && ev.pronunciationIssues.length ? `
+            <ul style="margin:6px 0 0 18px;padding:0;display:grid;gap:6px;">
+              ${ev.pronunciationIssues.map((pi) => `
+                <li>
+                  <strong>${escapeHtml(pi.word || '')}</strong>
+                  ${pi.heardAs ? `<span style="color:var(--muted);">（听起来像：${escapeHtml(pi.heardAs)}）</span>` : ''}
+                  <button type="button" class="btn btn-outline btn-sm tts-speak-btn" data-tts="${escapeHtml(pi.word || '')}" style="margin-left:6px;padding:1px 7px;font-size:11px;">🔊 听读</button>
+                  ${pi.tipZh ? `<div style="margin-top:2px;">💡 ${escapeHtml(pi.tipZh)}</div>` : ''}
+                </li>`).join('')}
+            </ul>` : ''}
+        </div>` : ''}
 
       ${Array.isArray(ev.strengths) && ev.strengths.length ? `
         <div class="upgrade-card" style="background:var(--success-soft);border-color:#a7f3d0;">
@@ -3479,16 +3728,18 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
           <div class="upgrade-tip">💡 ${escapeHtml(u.tipZh)}</div>
         </div>`).join('')}
 
-      ${ev.retellPrompt ? `
+      ${Array.isArray(ev.selfCorrectedExamples) && ev.selfCorrectedExamples.length ? `
+        <div class="upgrade-card" style="background:var(--success-soft);border-color:#86efac;">
+          <strong>🛠️ 本场自主纠错高光（自己改对 +${Math.min(4, (Number(ev.selfCorrectedCount) || ev.selfCorrectedExamples.length) * 2)} 颗珍珠）：</strong>
+          <ul style="margin:6px 0 0 18px;padding:0;display:grid;gap:4px;">
+            ${ev.selfCorrectedExamples.map((ex) => `<li>${escapeHtml(ex)}</li>`).join('')}
+          </ul>
+        </div>` : ''}
+
+      ${session.retellCompleted ? `
         <div class="retell-box">
-          <strong>🔁 30 秒黄金重说（Golden Retell）：</strong>${escapeHtml(ev.retellPrompt.tipZh || '')}
-          <div style="margin-top:6px;">关键词：${(ev.retellPrompt.keywords || []).map((k) => `<span class="tag" style="margin-right:4px;">${escapeHtml(k)}</span>`).join('')}</div>
-          <div style="margin-top:6px;font-weight:700;">起句支架：${escapeHtml(ev.retellPrompt.starterEn || '')}</div>
-          <div class="retell-action-row">
-            ${session.retellCompleted
-              ? `<span class="tag" style="background:var(--success-soft);color:var(--success);">🏆 黄金复述已通关（+1 颗奖励珍珠）</span><span style="font-size:12px;color:var(--muted);">${escapeHtml(session.retellFeedback || '')}</span>`
-              : `<button type="button" class="btn btn-amber btn-sm retell-record-btn">🎙️ 录 30 秒复述赢 +1 珍珠</button><span class="retell-timer" style="font-size:12px;font-weight:700;color:var(--muted);"></span>`}
-          </div>
+          <span class="tag" style="background:var(--success-soft);color:var(--success);">🏆 历史黄金复述已通关（+1 颗奖励珍珠）</span>
+          ${session.retellFeedback ? `<span style="font-size:12px;color:var(--muted);margin-left:8px;">${escapeHtml(session.retellFeedback)}</span>` : ''}
         </div>` : ''}
       ${audioHtml}
     `;
@@ -3502,10 +3753,6 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
     const copyBtn = container.querySelector('.copy-wechat-report-btn');
     if (copyBtn) {
       copyBtn.addEventListener('click', () => copyParentWechatReport(session, copyBtn));
-    }
-    const retellBtn = container.querySelector('.retell-record-btn');
-    if (retellBtn) {
-      retellBtn.addEventListener('click', () => handleRetellBonusClick(container, session, retellBtn));
     }
     const wheelBtn = container.querySelector('.score-open-wheel-btn');
     if (wheelBtn) {
@@ -3558,153 +3805,6 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
       document.body.removeChild(ta);
       done();
     }
-  }
-
-  let activeRetellRec = null;
-  async function handleRetellBonusClick(container, session, btn) {
-    const timerEl = container.querySelector('.retell-timer');
-    if (activeRetellRec) {
-      activeRetellRec.stop();
-      return;
-    }
-
-    let stream;
-    let ctx;
-    let proc;
-    let zeroGain;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
-      ctx = new (window.AudioContext || window.webkitAudioContext)();
-      if (ctx.state === 'suspended') await ctx.resume();
-    } catch (e) {
-      alert(`无法打开麦克风：${e.message}`);
-      return;
-    }
-
-    const chunks = [];
-    const targetRate = 8000;
-    let rem = new Float32Array(0);
-    let srcPos = 0;
-    const source = ctx.createMediaStreamSource(stream);
-    proc = ctx.createScriptProcessor(4096, 1, 1);
-    zeroGain = ctx.createGain();
-    zeroGain.gain.value = 0;
-    proc.onaudioprocess = (ev) => {
-      const channel = ev.inputBuffer.getChannelData(0);
-      const ratio = ctx.sampleRate / targetRate;
-      const combined = new Float32Array(rem.length + channel.length);
-      if (rem.length > 0) combined.set(rem, 0);
-      combined.set(channel, rem.length);
-      const outArr = [];
-      let pos = srcPos;
-      while (pos + 1 < combined.length) {
-        const idx = Math.floor(pos);
-        const frac = pos - idx;
-        const s = combined[idx] * (1 - frac) + combined[idx + 1] * frac;
-        const c = Math.max(-1, Math.min(1, s));
-        outArr.push(c < 0 ? c * 0x8000 : c * 0x7fff);
-        pos += ratio;
-      }
-      if (outArr.length > 0) chunks.push(new Int16Array(outArr));
-      const consumed = Math.floor(pos);
-      rem = combined.slice(consumed);
-      srcPos = pos - consumed;
-    };
-    source.connect(proc);
-    proc.connect(zeroGain);
-    zeroGain.connect(ctx.destination);
-
-    btn.textContent = '⏹️ 说完了，点我评分';
-    btn.classList.remove('btn-amber');
-    btn.classList.add('btn-danger');
-
-    const startedMs = Date.now();
-    const tickId = setInterval(() => {
-      const sec = Math.floor((Date.now() - startedMs) / 1000);
-      if (timerEl) timerEl.textContent = `${formatTimeMMSS(sec)} / 00:30`;
-      if (sec >= 35 && activeRetellRec) activeRetellRec.stop();
-    }, 300);
-
-    const stopAndEvaluate = async () => {
-      if (!activeRetellRec) return;
-      activeRetellRec = null;
-      clearInterval(tickId);
-      try { proc.onaudioprocess = null; proc.disconnect(); } catch {}
-      try { zeroGain.disconnect(); } catch {}
-      try { stream.getTracks().forEach((t) => t.stop()); } catch {}
-      try { ctx.close(); } catch {}
-
-      btn.disabled = true;
-      btn.textContent = '⏳ AI 听音点评中...';
-      const wavBlob = encodeWav16k(chunks, targetRate);
-      if (!wavBlob || wavBlob.size < 8000) {
-        if (timerEl) timerEl.textContent = '录音太短啦，再试一次（至少说 4 秒）';
-        btn.disabled = false;
-        btn.className = 'btn btn-amber btn-sm retell-record-btn';
-        btn.textContent = '🎙️ 录 30 秒复述赢 +1 珍珠';
-        return;
-      }
-
-      try {
-        const buf = await wavBlob.arrayBuffer();
-        const keywords = (session.evaluation?.retellPrompt?.keywords || []).join(', ');
-        const starter = session.evaluation?.retellPrompt?.starterEn || '';
-        const prompt = `A 9-year-old Chinese child just recorded a 30-second Golden Retell in English.
-Target keywords: ${keywords}
-Starter hint: ${starter}
-Listen to the audio. Pass him (passed: true) if he spoke clearly in English for at least a couple of sentences and tried to cover the topic or keywords (be warm and encouraging!). Return STRICT JSON: {"passed": true, "feedbackZh": "1-2句温暖表扬+1个小建议", "transcript": "what he said"}`;
-        const rawText = await callGeminiGenerate(state.config.scoringModel, {
-          contents: [{
-            role: 'user',
-            parts: [
-              { text: prompt },
-              { inlineData: { mimeType: 'audio/wav', data: arrayBufferToBase64(buf) } },
-            ],
-          }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
-        });
-        const res = JSON.parse(rawText);
-        if (res.passed) {
-          session.retellCompleted = true;
-          session.retellFeedback = res.feedbackZh || '太棒了，复述非常流利！';
-          await apiJson(`/api/autosave?id=${encodeURIComponent(session.id)}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(session, null, 2),
-          });
-          state.rewards.unspunPearls = (state.rewards.unspunPearls || 0) + 1;
-          state.rewards.totalPearlsEarned = (state.rewards.totalPearlsEarned || 0) + 1;
-          if (!Array.isArray(state.rewards.pointLogs)) state.rewards.pointLogs = [];
-          state.rewards.pointLogs.unshift({
-            id: `retell_${Date.now()}`,
-            date: todayYMD(),
-            type: 'pearl',
-            amount: 1,
-            reason: '🔁 30 秒黄金复述通关加奖 +1 颗珍珠',
-          });
-          await saveRewards();
-          updatePearlProgressUI();
-          renderRewardsTab();
-          playRewardChime();
-          spawnRewardParticles();
-          renderScoreCard(container, session);
-        } else {
-          if (timerEl) timerEl.textContent = res.feedbackZh || '再试一次，试着用上几个关键词哦！';
-          btn.disabled = false;
-          btn.className = 'btn btn-amber btn-sm retell-record-btn';
-          btn.textContent = '🎙️ 再录一次赢 +1 珍珠';
-        }
-      } catch (err) {
-        if (timerEl) timerEl.textContent = `点评失败：${err.message}`;
-        btn.disabled = false;
-        btn.className = 'btn btn-amber btn-sm retell-record-btn';
-        btn.textContent = '🎙️ 录 30 秒复述赢 +1 珍珠';
-      }
-    };
-
-    activeRetellRec = { stop: stopAndEvaluate };
   }
 
   // ---------------- History & Progress Chart ----------------
@@ -3861,6 +3961,10 @@ Listen to the audio. Pass him (passed: true) if he spoke clearly in English for 
         ...(data || {}),
       };
       if (!state.rewards.byCharacter) state.rewards.byCharacter = { ...DEFAULT_REWARDS.byCharacter };
+      if (state.rewards.byCharacter.iron) {
+        state.rewards.byCharacter.melody = (state.rewards.byCharacter.melody || 0) + state.rewards.byCharacter.iron;
+        delete state.rewards.byCharacter.iron;
+      }
       if (!Array.isArray(state.rewards.vouchers) || state.rewards.vouchers.length === 0) {
         state.rewards.vouchers = JSON.parse(JSON.stringify(DEFAULT_REWARDS.vouchers));
       }
@@ -4095,16 +4199,20 @@ Listen to the audio. Pass him (passed: true) if he spoke clearly in English for 
     return 'Lv.1 新手探险家';
   }
 
-  async function recordSessionPearls(cambridgeScale) {
-    const ch = getEffectiveCharacter();
-    const s = state.pearlStats;
-    const totalPearls = state.diamondCount;
+  async function recordSessionPearls(cambridgeScale, snap = null) {
+    const charId = (snap && snap.characterId) || getEffectiveCharacter().id;
+    const s = (snap && snap.pearlStats) || state.pearlStats;
+    const totalPearls = (snap && typeof snap.diamondCount === 'number') ? snap.diamondCount : state.diamondCount;
+    const sid = (snap && snap.sessionId) || state.sessionId;
+    const topicTitle = (snap && snap.topicTitle) || getEffectiveTopicContext().displayTitle;
     const parts = [];
     if (s.echoIdsLit.size > 0) parts.push(`旧错通关 +${s.echoIdsLit.size}`);
     if (s.topicCuePearls > 0) parts.push(`连接词 +${s.topicCuePearls}`);
     if (s.longSentenceCount > 0) parts.push(`长句连击 +${s.longSentenceCount}`);
     if (s.questionCount > 0) parts.push(`主动反问 +${s.questionCount}`);
-    if (s.finishBonus > 0) parts.push(`完赛/高分 +${s.finishBonus}`);
+    if (s.usedCorrectlyBonus > 0) parts.push(`自主用对 +${s.usedCorrectlyBonus}`);
+    if (s.selfCorrectedBonus > 0) parts.push(`自己改对 +${s.selfCorrectedBonus}`);
+    if (s.finishBonus > 0) parts.push(`完赛 +${s.finishBonus}`);
     const breakdownText = parts.join(' ｜ ') || '基础参与';
 
     const today = todayYMD();
@@ -4118,16 +4226,16 @@ Listen to the audio. Pass him (passed: true) if he spoke clearly in English for 
 
     state.rewards.unspunPearls = (state.rewards.unspunPearls || 0) + totalPearls;
     state.rewards.totalPearlsEarned = (state.rewards.totalPearlsEarned || 0) + totalPearls;
-    state.rewards.byCharacter[ch.id] = (state.rewards.byCharacter[ch.id] || 0) + totalPearls;
+    state.rewards.byCharacter[charId] = (state.rewards.byCharacter[charId] || 0) + totalPearls;
 
     const now = new Date();
     const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     state.rewards.pointLogs.unshift({
-      sessionId: state.sessionId,
+      sessionId: sid,
       date: today,
       time: timeStr,
-      topicTitle: getEffectiveTopicContext().displayTitle,
-      character: ch.id,
+      topicTitle,
+      character: charId,
       cambridgeScale,
       pearlsEarned: totalPearls,
       breakdownText,
@@ -4153,7 +4261,7 @@ Listen to the audio. Pass him (passed: true) if he spoke clearly in English for 
     if ($('rwCharCollection')) {
       const items = [
         ['enderman', '🟣 末影珍珠'],
-        ['iron', '💎 战甲核心'],
+        ['melody', '🎵 猫咪音符'],
         ['hulk', '💚 伽马晶体'],
         ['nailong', '⭐ 奶龙星星'],
         ['examiner', '🏆 考官徽章'],
@@ -4399,7 +4507,7 @@ Listen to the audio. Pass him (passed: true) if he spoke clearly in English for 
     return 0;
   }
 
-  async function applySpinResult(slice) {
+  async function applySpinResult(slice, { skipSave = false } = {}) {
     state.rewards.unspunPearls = Math.max(0, (state.rewards.unspunPearls || 0) - 1);
     state.rewards.totalPointsEarned = (state.rewards.totalPointsEarned || 0) + slice.points;
     state.rewards.pointsBalance = (state.rewards.pointsBalance || 0) + slice.points;
@@ -4412,7 +4520,7 @@ Listen to the audio. Pass him (passed: true) if he spoke clearly in English for 
       targetLog.spins.push(slice.points);
       targetLog.pointsEarned = (targetLog.pointsEarned || 0) + slice.points;
     }
-    await saveRewards();
+    if (!skipSave) await saveRewards();
   }
 
   function runWheelSpin({ target = 'inline', isDemo = false } = {}) {
@@ -4495,15 +4603,21 @@ Listen to the audio. Pass him (passed: true) if he spoke clearly in English for 
       const slice = WHEEL_SLICES[idx];
       totalWon += slice.points;
       results.push(slice.points);
-      await applySpinResult(slice);
+      await applySpinResult(slice, { skipSave: true });
     }
 
+    // Start wheel spin animation immediately while persisting all spins in a single request
     state[angleKey] += 360 * 5;
     if (resultEl) resultEl.textContent = `⚡ 正在连抽 ${count} 颗...`;
-    if (canvas) canvas.style.transform = `rotate(${state[angleKey]}deg)`;
+    if (canvas) {
+      void canvas.offsetWidth;
+      canvas.style.transform = `rotate(${state[angleKey]}deg)`;
+    }
     playWheelSpinTicks(2200);
+    const savePromise = saveRewards().catch((err) => console.error('spinWheelAll saveRewards failed:', err));
 
-    setTimeout(() => {
+    setTimeout(async () => {
+      await savePromise;
       if (historyEl) {
         results.forEach((pts) => {
           const pill = document.createElement('span');

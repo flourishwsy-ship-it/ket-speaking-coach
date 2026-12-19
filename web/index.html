@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-title" content="KET口语教练" />
   <meta name="theme-color" content="#2563eb" />
   <title>哼哼 KET 口语教练 · 卓越冲刺</title>
-  <link rel="stylesheet" href="/styles.css?v=v170" />
+  <link rel="stylesheet" href="/styles.css?v=v175" />
 </head>
 <body>
   <header class="topbar">
@@ -88,7 +88,7 @@
           <div class="character-row">
             <span class="char-row-label">🎭 陪练伙伴：</span>
             <div class="char-pills" id="characterPills">
-              <button class="char-pill" data-char="iron">🦾 钢铁侠风格</button>
+              <button class="char-pill" data-char="melody">🐱 美乐蒂</button>
               <button class="char-pill" data-char="hulk">💚 博士浩克</button>
               <button class="char-pill active" data-char="nailong">🦖 奶龙风格</button>
               <button class="char-pill" data-char="enderman">👾 末影人</button>
@@ -186,6 +186,8 @@
               </ul>
               <div class="pearl-rules-foot">课后每颗珍珠可转 1 次幸运转盘（保底 10~50 积分），积分可兑换 Minecraft 时长、零食或乐高！</div>
             </div>
+
+            <div id="liveStageSignal" class="live-stage-signal hidden" data-stage="1">🎯 第 1/3 阶段 · 旧错通关</div>
 
             <div id="reconnectBanner" class="reconnect-banner hidden">
               <span id="reconnectBannerText">⚡ 网络波动，正在自动重连...</span>
@@ -415,7 +417,7 @@
             <span class="tag">1 颗 = 1 次转盘机会</span>
           </div>
           <div id="rwCharCollection" class="char-collection-grid"></div>
-          <div class="wheel-odds-box">
+          <div class="wheel-odds-box" hidden>
             <div class="wheel-odds-title">🎯 幸运转盘格位与保底概率（100% 正积分不落空）</div>
             <div class="wheel-odds-grid">
               <span class="odds-chip"><i style="background:#64748b"></i>10分 探索 · 25%</span>
@@ -609,6 +611,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=v170"></script>
+  <script src="/app.js?v=v175"></script>
 </body>
 </html>
