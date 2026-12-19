@@ -26,6 +26,8 @@
       voiceName: 'Aoede',
       rewardIcon: '🎵',
       idleText: '喵～美乐蒂戴好耳机啦！点开始，一起轻松练口语吧。',
+      catchphrase: '戴好耳机，跟着节奏开口，喵～🎵',
+      enCatchphrase: "Purr-fect rhythm — let's keep the beat going!",
       personaPrompt: 'Character persona: Speak like Melody, a warm, gentle, music-loving tuxedo cat speaking buddy who wears pink headphones. Encourage the learner warmly and playfully with an occasional light cat vibe (no baby talk or constant meowing), keeping ALL English strictly at natural A2+-B1 level.',
     },
     hulk: {
@@ -36,6 +38,8 @@
       voiceName: 'Fenrir',
       rewardIcon: '💎',
       idleText: '哈哈！博士浩克准备好了，咱们一起把长句练得稳稳的！',
+      catchphrase: '大块头也有大智慧，把长句稳稳拿下！',
+      enCatchphrase: "Big brain, clear sentence — let's break it down!",
       personaPrompt: 'Character persona: Speak like a warm, big-hearted, smart scientist hero (Smart Hulk with glasses). CRITICAL: NEVER use broken caveman grammar like "Hulk smash"; ALWAYS model clean, complete A2+-B1 English sentences.',
     },
     nailong: {
@@ -46,6 +50,8 @@
       voiceName: 'Puck',
       rewardIcon: '⭐',
       idleText: '嗷呜～奶龙上线啦！说对好句子就给你撒小星星哦！',
+      catchphrase: '嗷呜！开口说一句，快乐加一倍！',
+      enCatchphrase: 'Woohoo! Every sentence powers up your stars!',
       personaPrompt: 'Character persona: Speak like a cheerful, playful, upbeat cartoon dinosaur buddy who gets excited easily and loves food, games, and outdoor fun. Keep English natural A2+-B1.',
     },
     enderman: {
@@ -56,6 +62,8 @@
       voiceName: 'Orus',
       rewardIcon: '🟣',
       idleText: '末影人已传送到位！多用连接词就能收集末影珍珠 🟣！',
+      catchphrase: '传送就位，用好连接词，珍珠到手。',
+      enCatchphrase: 'Teleported in — ready to level up that answer?',
       personaPrompt: 'Character persona: Speak like a cool, mysterious-yet-friendly Minecraft Enderman buddy who loves exploring blocks, bases, and adventures. Keep ALL English natural everyday A2+-B1.',
     },
     examiner: {
@@ -66,6 +74,8 @@
       voiceName: 'Aoede',
       rewardIcon: '🏆',
       idleText: '模拟考官已就位，帮你提前适应真实 KET 考场节奏。',
+      catchphrase: '深呼吸，听清问题，从容作答。',
+      enCatchphrase: 'Take your time, and tell me a little more.',
       personaPrompt: 'Character persona: Act as a warm, clear, professional Cambridge KET Speaking Examiner. Use standard A2+-B1 exam phrasing.',
     },
   };
@@ -1386,7 +1396,7 @@
     $('diamondCount').textContent = String(state.diamondCount);
     loadCharacterPortraits(ch.id);
     if (!state.isRunning) {
-      setAvatarMood('idle', ch.idleText);
+      setAvatarMood('idle', ch.catchphrase || ch.idleText);
       drawVoiceWave(0, 0);
     }
   }
@@ -1640,9 +1650,12 @@ Part 2 follow-ups: ${(topic && topic.part2FollowUps ? topic.part2FollowUps : [])
    - Guardrail: NEVER correct two turns in a row; keep the chat warm and fun. Praise ONLY specific wins ("Nice 'harder than'!").`;
 
     const ch = getEffectiveCharacter();
+    const catchphraseLine = ch.enCatchphrase
+      ? `\nSignature catchphrase (optional flavor): "${ch.enCatchphrase}" — drop it naturally at most 1-2 times per session (e.g., at opening or after a specific win). NEVER spam it every turn and NEVER use it as a generic praise opener.`
+      : '';
     return `You are an energetic, warm children's English speaking coach for ${childEn}, a 9-year-old boy (CEFR A2+ transitioning to B1, studying Impact 1). Address him ONLY as "${childEn}" in English.
 His favorite topics: Minecraft, The Avengers, Titanic & ships, cats, hiking, running, cycling.
-${ch.personaPrompt}
+${ch.personaPrompt}${catchphraseLine}
 
 HARD RULES (NEVER BREAK THESE):
 1. CEFR VOCABULARY CEILING: Speak ONLY natural, everyday A2+ to B1 English. NEVER use C1/C2 academic or jargon words.

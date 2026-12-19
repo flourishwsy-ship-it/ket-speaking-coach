@@ -1,9 +1,9 @@
 {
-  "version": "1.9.0",
+  "version": "1.10.0",
   "releasedAt": "2026-12-19",
   "repoProvider": "github",
   "repoOwner": "flourishwsy-ship-it",
   "repoName": "ket-speaking-coach",
   "branch": "main",
-  "notes": "将钢铁侠角色彻底升级替换为「美乐蒂」戴耳机猫咪全套三态循环动画（待机/说话/欢呼），自动兼容迁移旧统计数据"
+  "notes": "为 5 位陪练角色新增专属中英文口头禅：待机界面展示中文口头禅，AI 对话偶尔自然带出英文口头禅（每场 1–2 次）"
 }
