@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-title" content="KET口语教练" />
   <meta name="theme-color" content="#2563eb" />
   <title>哼哼 KET 口语教练 · 卓越冲刺</title>
-  <link rel="stylesheet" href="/styles.css?v=v184" />
+  <link rel="stylesheet" href="/styles.css?v=v185" />
 </head>
 <body>
   <header class="topbar">
@@ -15,7 +15,7 @@
       <div class="brand-badge">KET</div>
       <div>
         <h1 id="brandTitle">哼哼 KET 口语教练</h1>
-        <p class="subtitle">真实沟通清晰度 · 9 分钟闭环训练（7 分钟畅聊 + 2 分钟预告片重拍）</p>
+        <p class="subtitle">真实沟通清晰度 · 12 分钟双轨训练（Mode A 小专家访谈 / Mode B 乒乓搭档）</p>
       </div>
     </div>
 
@@ -58,10 +58,10 @@
             <span id="activeStepLabel" class="active-step-pill">Step 1 · 好句热身</span>
           </div>
           <div class="active-session-controls">
-            <span id="activeCountdown" class="active-countdown">09:00</span>
+            <span id="activeCountdown" class="active-countdown">12:00</span>
             <button id="activePauseBtn" type="button" class="btn btn-outline btn-sm">⏸️ 暂停</button>
             <button id="activeMuteBtn" type="button" class="btn btn-outline btn-sm">🔇 静音</button>
-            <button id="activeReviewBtn" type="button" class="btn btn-amber btn-sm">🎬 预告片重拍</button>
+            <button id="activeReviewBtn" type="button" class="btn btn-amber btn-sm hidden">🏆 敲定最佳方案</button>
             <button id="activeFinishBtn" type="button" class="btn btn-success btn-sm">🏁 结束打分</button>
             <button id="toggleConfigBarBtn" type="button" class="btn btn-outline btn-sm">⚙️ 展开配置</button>
           </div>
@@ -70,9 +70,9 @@
         <div id="setupControlsWrap">
           <div class="mode-row">
             <div class="mode-pills" id="modePills">
-              <button class="mode-pill active" data-mode="modeA">Mode A · 兴趣长句</button>
-              <button class="mode-pill" data-mode="modeB">Mode B · Part 2 搭档</button>
-              <button class="mode-pill" data-mode="modeC">Mode C · Part 1 快测</button>
+              <button class="mode-pill active" data-mode="modeA">Mode A · 小专家访谈</button>
+              <button class="mode-pill" data-mode="modeB">Mode B · Part 2 乒乓搭档</button>
+              <button class="mode-pill hidden" data-mode="modeC">Mode C · Part 1 快测</button>
               <button class="mode-pill" data-mode="exam">Exam · 全真模考</button>
             </div>
             <div class="session-actions">
@@ -80,10 +80,10 @@
                 <input id="trialModeToggle" type="checkbox" />
                 <span>🧪 试验不记档</span>
               </label>
-              <button id="startBtn" class="btn btn-primary">🎙️ 开始 9 分钟训练</button>
+              <button id="startBtn" class="btn btn-primary">🎙️ 开始 12 分钟训练</button>
               <button id="pauseBtn" class="btn btn-outline hidden">⏸️ 暂停</button>
               <button id="muteBtn" class="btn btn-outline hidden">🔇 静音麦克风</button>
-              <button id="reviewBtn" class="btn btn-amber hidden">🎬 进入预告片重拍</button>
+              <button id="reviewBtn" class="btn btn-amber hidden">🏆 敲定最佳方案</button>
               <button id="finishBtn" class="btn btn-success hidden">🏁 结束并打分</button>
             </div>
           </div>
@@ -122,21 +122,21 @@
             <span class="step-num">1</span>
             <div>
               <div class="step-title">好句热身</div>
-              <div id="step1TimeHint" class="step-time">30 秒语法热身</div>
+              <div id="step1TimeHint" class="step-time">1 分钟正例热身</div>
             </div>
           </div>
           <div class="step" data-step="2">
             <span class="step-num">2</span>
             <div>
-              <div class="step-title">痛快畅聊</div>
-              <div class="step-time">7 分钟零打断交流</div>
+              <div class="step-title">小专家访谈</div>
+              <div class="step-time">11 分钟清晰表达</div>
             </div>
           </div>
-          <div class="step" data-step="3">
+          <div class="step hidden" data-step="3">
             <span class="step-num">3</span>
             <div>
-              <div class="step-title">预告片重拍</div>
-              <div class="step-time">2 分钟高光精修</div>
+              <div class="step-title">敲定方案</div>
+              <div class="step-time">2.5 分钟共识陈述</div>
             </div>
           </div>
           <div class="step" data-step="4">
@@ -149,8 +149,8 @@
         </div>
         <div class="timer-box">
           <div class="timer-label">剩余倒计时</div>
-          <div id="countdownTimer" class="timer-value">09:00</div>
-          <div class="autosave-hint">7 分钟畅聊 + 2 分钟重拍</div>
+          <div id="countdownTimer" class="timer-value">12:00</div>
+          <div class="autosave-hint">1 分钟热身 + 11 分钟访谈</div>
         </div>
       </div>
 
@@ -181,13 +181,13 @@
                 <strong>🎁 末影珍珠 / 角色能量获取规则（1 颗 = 课后转盘 1 次）</strong>
               </div>
               <ul>
-                <li><strong>① 开场好句热身</strong>：30 秒说对正例语法通关 <strong>+1</strong></li>
-                <li><strong>② 连接词与主动提问</strong>：每点亮 2 个连接词 <strong>+1</strong>（上限 2）；主动向 AI 提问每次 <strong>+1</strong>（上限 2）</li>
-                <li><strong>③ 完赛与预告片重拍</strong>：完赛（≥3 轮）<strong>+2</strong>；完成最后 2 分钟预告片高光重拍 <strong>+2</strong></li>
-                <li><strong>④ 自由聊语法清晰奖</strong>：前 7 分钟畅聊自发用对核心结构（一次说对 1 分、提醒后改对 0.5 分，每满 1 分 <strong>+1</strong>，上限 3）</li>
+                <li><strong>① 开场热身</strong>：说对正例语法通关 <strong>+1</strong></li>
+                <li><strong>② 句式点亮与主动提问</strong>：左侧重点句式每亮 2 个 <strong>+1</strong>（上限 2）；主动向 AI 提问每次 <strong>+1</strong>（上限 2）</li>
+                <li><strong>③ 12 分钟完赛</strong>：有效发言 ≥6 轮且 ≥150 词 <strong>+3</strong>（提前结束 ≥3 轮 +1）</li>
+                <li><strong>④ 语法清晰奖</strong>：主对话自发用对核心结构（一次说对 1 分、提醒后改对 0.5 分，每满 1 分 <strong>+1</strong>，上限 4）</li>
                 <li><strong>⑤ 盲听规矩（防依赖字幕）</strong>：点「👀 偷看上一句」前 3 次免费，<strong>超过 3 次（第 4 次起）扣 1 颗珍珠</strong></li>
               </ul>
-              <div class="pearl-rules-foot">课后每颗珍珠可转 1 次幸运转盘（保底 10~50 积分），积分可兑换 Minecraft 时长、零食或乐高！</div>
+              <div class="pearl-rules-foot">课后每颗珍珠可转 1 次幸运转盘（保底 10~50 积分，10 抽期望约 111 分），积分可兑换 Minecraft 时长、零食或乐高！</div>
             </div>
 
             <div id="liveStageSignal" class="live-stage-signal hidden" data-stage="1">🎯 第 1/3 阶段 · 30 秒好句热身</div>
@@ -213,7 +213,7 @@
               <div id="coachCallout" class="coach-callout hidden">Spot on!</div>
               <div id="rewardBurstLayer" class="reward-burst-layer"></div>
               <div id="finishCountdownOverlay" class="finish-countdown-overlay hidden">
-                <div class="finish-countdown-badge">⏰ 9 分钟训练完成</div>
+                <div class="finish-countdown-badge">⏰ 12 分钟训练完成</div>
                 <div id="finishCountdownNum" class="finish-countdown-num">10</div>
                 <div id="finishCountdownTip" class="finish-countdown-tip">准备收尾，即将提醒结束并打分</div>
               </div>
@@ -235,7 +235,7 @@
               <div class="pearl-progress-track">
                 <div id="pearlProgressFill" class="pearl-progress-fill" style="width: 0%;"></div>
               </div>
-              <div id="pearlLiveBreakdown" class="pearl-live-breakdown">盘中：热身 +1 · 句式 +2 · 提问 +2 ｜ 课后：完赛 +2 · 重拍 +2 · 语法 +3</div>
+              <div id="pearlLiveBreakdown" class="pearl-live-breakdown">盘中：热身 +1 · 句式 +2 · 提问 +2 ｜ 课后：完赛 +3 · 语法 +4</div>
             </div>
           </div>
 
@@ -261,7 +261,7 @@
             </div>
             <div id="blindSubtitleBanner" class="blind-subtitle-banner hidden">🎧 盲听练耳中 · 听不懂可先用英文问 AI，点「👀 偷看上一句」免费 3 次（超 3 次扣 1 颗珍珠）</div>
             <div id="transcriptBox" class="transcript-box">
-              <div class="empty-hint">戴好耳机，点击上方「🎙️ 开始 9 分钟训练」，AI 与 Lucus 的每一句英文转写都会实时滚屏显示在这里。</div>
+              <div class="empty-hint">戴好耳机，点击上方「🎙️ 开始 12 分钟训练」，AI 与 Lucus 的每一句英文转写都会实时滚屏显示在这里。</div>
             </div>
             <div class="nudge-row">
               <input id="nudgeInput" type="text" placeholder="家长静默提示（如：Ask him to compare Endermen and Creepers）" />
@@ -429,12 +429,12 @@
           <div class="wheel-odds-box" hidden>
             <div class="wheel-odds-title">🎯 幸运转盘格位与保底概率（100% 正积分不落空）</div>
             <div class="wheel-odds-grid">
-              <span class="odds-chip"><i style="background:#64748b"></i>10分 探索 · 25%</span>
-              <span class="odds-chip"><i style="background:#0284c7"></i>15分 稳健 · 25%</span>
-              <span class="odds-chip"><i style="background:#059669"></i>20分 能量 · 20%</span>
-              <span class="odds-chip"><i style="background:#7c3aed"></i>25分 稀有 · 15%</span>
-              <span class="odds-chip"><i style="background:#d97706"></i>30分 史诗 · 10%</span>
-              <span class="odds-chip"><i style="background:#dc2626"></i>50分 传说 · 5%</span>
+              <span class="odds-chip"><i style="background:#0284c7"></i>10分 保底 · 89%</span>
+              <span class="odds-chip"><i style="background:#059669"></i>15分 能量 · 7%</span>
+              <span class="odds-chip"><i style="background:#7c3aed"></i>20分 稀有 · 2%</span>
+              <span class="odds-chip"><i style="background:#d97706"></i>30分 史诗 · 1%</span>
+              <span class="odds-chip"><i style="background:#ec4899"></i>40分 超凡 · 0.6%</span>
+              <span class="odds-chip"><i style="background:#dc2626"></i>50分 传说 · 0.4%</span>
             </div>
           </div>
         </div>
@@ -620,6 +620,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=v184"></script>
+  <script src="/app.js?v=v185"></script>
 </body>
 </html>

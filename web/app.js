@@ -81,12 +81,12 @@
   };
 
   const WHEEL_SLICES = [
-    { points: 5,  weight: 35, label: '5 分',  tier: '探索', color: '#64748b' },
-    { points: 10, weight: 30, label: '10 分', tier: '稳健', color: '#0284c7' },
-    { points: 15, weight: 20, label: '15 分', tier: '能量', color: '#059669' },
-    { points: 20, weight: 9,  label: '20 分', tier: '稀有', color: '#7c3aed' },
-    { points: 30, weight: 4,  label: '30 分', tier: '史诗', color: '#d97706' },
-    { points: 50, weight: 2,  label: '50 分', tier: '传说', color: '#dc2626' },
+    { points: 10, weight: 89,  label: '10 分', tier: '保底', color: '#0284c7' },
+    { points: 15, weight: 7,   label: '15 分', tier: '能量', color: '#059669' },
+    { points: 20, weight: 2,   label: '20 分', tier: '稀有', color: '#7c3aed' },
+    { points: 30, weight: 1,   label: '30 分', tier: '史诗', color: '#d97706' },
+    { points: 40, weight: 0.6, label: '40 分', tier: '超凡', color: '#ec4899' },
+    { points: 50, weight: 0.4, label: '50 分', tier: '传说', color: '#dc2626' },
   ];
 
   const DEFAULT_REWARDS = {
@@ -138,12 +138,15 @@
     elapsedSec: 0,
     currentStep: 1,
     step1BoyTurns: 0,
+    step1CleanTurns: 0,
     step2Entered: false,
     step2CoachTurnsSinceNudge: 0,
     awaitingRepairVerify: false,
     repairFollowUpCount: 0,
     step3Triggered: false,
     step3WrapSent: false,
+    hardStopSent: false,
+    finishReminderTriggered: false,
     finishCountdownSec: 0,
     finishCountdownTimerId: null,
     timerId: null,
@@ -447,6 +450,7 @@
     await Promise.all([loadConfig(), loadTopics(), loadLedger(), loadSessions(), loadRewards()]);
     await refreshLocalAudioBackups();
     renderTopicOptions();
+    syncStepperModeUI();
     syncIdleCountdownUI();
     renderEchoAndScaffold();
     renderCharacterStage();
@@ -552,6 +556,7 @@
       document.querySelectorAll('.mode-pill').forEach((b) => b.classList.toggle('active', b === btn));
       $('modeBadge').textContent = btn.textContent.split('·')[0].trim();
       renderTopicOptions();
+      syncStepperModeUI();
       syncIdleCountdownUI();
       renderEchoAndScaffold();
       renderCharacterStage();
@@ -961,7 +966,7 @@
   }
 
   function getSessionTargetSec() {
-    return isBenchmarkSession() ? 480 : 540;
+    return isBenchmarkSession() ? 480 : 720;
   }
 
   function getLastHighlightSentence() {
@@ -998,11 +1003,7 @@
       toggleBtn.textContent = state.subtitleBlindMode ? '🙈 盲听中' : '👁️ 字幕已开';
     }
     if (banner) {
-      if (state.subtitleTeleprompter) {
-        banner.classList.remove('hidden');
-        banner.classList.add('teleprompter');
-        banner.textContent = '🎬 预告片提词器已自动开启 · 跟着酷台词重拍一遍，再加 1 句自己的结尾！';
-      } else if (state.isRunning && isBlindActive) {
+      if (state.isRunning && isBlindActive) {
         banner.classList.remove('hidden', 'teleprompter');
         banner.textContent = '🎧 盲听练耳中 · 听不懂可先用英文问 AI，点「👀 偷看上一句」免费 3 次（超 3 次扣 1 颗珍珠）';
       } else {
@@ -1067,8 +1068,10 @@
         customExtra,
         topic,
         displayTitle: `${baseZh} · ${customExtra}`,
-        openingPrompt: `Today's PRIMARY topic chosen by the student is "${customExtra}" (under category: ${baseTitle}). After a quick 2-sentence Step 1 Echo Check, immediately focus on "${customExtra}" — DO NOT ask about unrelated preset sub-topics.`,
-        step2TransitionPrompt: `Step 1 Echo Check is complete! Now smoothly transition into Step 2 focusing STRICTLY on the student's chosen topic: "${customExtra}". Keep turns 2-3 short A2+-B1 sentences and end with an open-ended question.`,
+        openingPrompt: `Today's PRIMARY topic chosen by the student is "${customExtra}" (under category: ${baseTitle}). After a quick Step 1 warm-up, immediately focus on "${customExtra}" — DO NOT ask about unrelated preset sub-topics.`,
+        step2TransitionPrompt: state.mode === 'modeB'
+          ? `Step 1 PK Warm-up is complete! Now smoothly transition into Step 2 (7.5-min Ping-Pong discussion on "${customExtra}"). Keep EVERY turn strictly 2 short sentences + 1 quick question back.`
+          : `Step 1 Warm-up is complete! Now smoothly transition into Step 2 focusing STRICTLY on "${customExtra}". Ask ONE concrete A-or-B choice, in-the-moment dialogue, or single-feeling question (NEVER a broad "why/what else" lecture prompt).`,
       };
     }
     return {
@@ -1076,8 +1079,10 @@
       customExtra: '',
       topic,
       displayTitle: baseZh,
-      openingPrompt: `Let's start Step 1 (Echo Check) briefly, then move to today's topic: ${baseTitle}.`,
-      step2TransitionPrompt: `Step 1 Echo Check is complete! Now smoothly transition into Step 2: today's main topic (${baseTitle}). Keep your turns 2-3 sentences and end with a question.`,
+      openingPrompt: `Let's start Step 1 briefly, then move to today's topic: ${baseTitle}.`,
+      step2TransitionPrompt: state.mode === 'modeB'
+        ? `Step 1 PK Warm-up is complete! Now smoothly transition into Step 2 (7.5-min 5-Picture Ping-Pong on ${baseTitle}). Keep EVERY turn strictly 2 short opinion sentences + 1 crisp question back.`
+        : `Step 1 Warm-up is complete! Now smoothly transition into Step 2: today's main topic (${baseTitle}). Ask ONE concrete A-or-B choice, in-the-moment dialogue, or single-feeling question (NEVER a broad "why/what else" lecture prompt).`,
     };
   }
 
@@ -1384,18 +1389,17 @@
       if (s.warmupBonus > 0) parts.push(`热身 +${s.warmupBonus}`);
       if (s.topicCuePearls > 0) parts.push(`句式点亮 +${s.topicCuePearls}`);
       if (s.questionCount > 0) parts.push(`主动提问 +${s.questionCount}`);
-      if (s.trailerBonus > 0) parts.push(`预告片重拍 +${s.trailerBonus}`);
       if (s.usedCorrectlyBonus > 0) parts.push(`语法清晰 +${s.usedCorrectlyBonus}`);
       if (s.finishBonus > 0) parts.push(`完赛 +${s.finishBonus}`);
       if (s.peekPenalty > 0) parts.push(`偷看超3次 -${s.peekPenalty}`);
       if (state.isRunning) {
         bd.textContent = parts.length
-          ? `已得：${parts.join(' · ')} ｜ 课后补发完赛/重拍/语法`
+          ? `已得：${parts.join(' · ')} ｜ 课后补发完赛/语法`
           : '实时累计：热身 +1 · 句式每亮 2 个 +1 · 提问 +1';
       } else if (parts.length) {
         bd.textContent = `明细：${parts.join(' · ')}`;
       } else {
-        bd.textContent = '盘中：热身 +1 · 句式 +2 · 提问 +2 ｜ 课后：完赛 +2 · 重拍 +2 · 语法 +3';
+        bd.textContent = '盘中：热身 +1 · 句式 +2 · 提问 +2 ｜ 课后：完赛 +3 · 语法 +4';
       }
     }
   }
@@ -1472,12 +1476,19 @@
 
   function detectStep2CoachingHint(text) {
     if (!text) return null;
-    if (/\b(more\s+than\s+\w+er\b|more\s+\w+er\b|most\s+\w+est\b|the\s+(useful|important|interesting|dangerous|expensive|difficult)\b(?!\s+(thing|one|subject|part|way)))/i.test(text)
+    if (/\b(more\s+than\s+\w+er\b|more\s+\w+er\b|most\s+\w+est\b|rather\s+more\s+than|more\s+many\b|the\s+(useful|important|interesting|dangerous|expensive|difficult)\b(?!\s+(thing|one|subject|part|way)))/i.test(text)
+      || /\b(?:lifeboats?|seats?|people|rooms?|boats?|ships?|floors?)\s+more(?:\s+many)?\b/i.test(text)
       || /\b(?:cool|warm|hot|cold|big|small|fast|slow|tall|short|long|hard|easy|strong|weak|good|bad|nice|fun|safe|safer)\s+more\s+than\b/i.test(text)
       || /\b(?:pretty|very(?:\s*,?\s*very)?|so|really|is|are|was|were)\s+(?:cool|warm|hot|cold|big|small|fast|slow|tall|short|long|hard|easy|strong|weak)\s+than\b/i.test(text)) {
       return {
         id: 'comparative_superlative',
-        hint: 'comparative/superlative (e.g., "cooler than" / "safer than" / "harder than", NOT "cool more than" or "safer more than" or "more than harder"; "the most useful" not "the useful")',
+        hint: 'comparative/word-order (e.g., "safer than", "more lifeboats/seats", NOT "more than safer", "rather more than", or "lifeboats more")',
+      };
+    }
+    if (/\b(?:it|he|she)\s+don't\b/i.test(text)) {
+      return {
+        id: 'subject_dont',
+        hint: 'use "doesn\'t" or "didn\'t" with it/he/she (e.g., "it doesn\'t have" / "it didn\'t slow down")',
       };
     }
     if (/\b(?:is|are|was|were)\s+(?:might|can|could|will|would|should|must|need\s+to|needs\s+to|let\s+\w+)\b/i.test(text)) {
@@ -1673,18 +1684,67 @@
     }
   }
 
+  function syncStepperModeUI() {
+    const isBm = isBenchmarkSession();
+    const isExam = state.mode === 'exam';
+    const isB = state.mode === 'modeB';
+    const step1 = document.querySelector('#stepper .step[data-step="1"]');
+    const step2 = document.querySelector('#stepper .step[data-step="2"]');
+    const step3 = document.querySelector('#stepper .step[data-step="3"]');
+    const hint = document.querySelector('#stepperCard .autosave-hint');
+
+    if (step1) {
+      const t = step1.querySelector('.step-title');
+      const s = step1.querySelector('.step-time');
+      if (t) t.textContent = isB ? '快问 PK' : '好句热身';
+      if (s) s.textContent = isB ? '2 分钟二选一' : '1 分钟正例热身';
+    }
+    if (step2) {
+      const t = step2.querySelector('.step-title');
+      const s = step2.querySelector('.step-time');
+      if (t) t.textContent = isB ? '五图对打' : (isExam ? '考官问答' : '小专家访谈');
+      if (s) s.textContent = isB ? '7.5 分钟乒乓互动' : (isExam ? '全真节奏' : '11 分钟清晰表达');
+    }
+    if (step3) {
+      step3.classList.toggle('hidden', !isB);
+      const t = step3.querySelector('.step-title');
+      const s = step3.querySelector('.step-time');
+      if (t) t.textContent = '敲定方案';
+      if (s) s.textContent = '2.5 分钟共识陈述';
+    }
+    if (hint) {
+      hint.textContent = isBm
+        ? '8 分钟固定 10 题盲测'
+        : (isExam ? '全真模考节奏' : (isB ? '2 分 PK + 7.5 分对打 + 2.5 分敲定' : '1 分钟热身 + 11 分钟访谈'));
+    }
+    if ($('startBtn')) {
+      $('startBtn').textContent = isBm ? '📏 开始 8 分钟月考' : '🎙️ 开始 12 分钟训练';
+    }
+    const showStep3Btn = state.isRunning && isB;
+    if ($('reviewBtn')) {
+      $('reviewBtn').classList.toggle('hidden', !showStep3Btn);
+      $('reviewBtn').textContent = '🏆 敲定最佳方案';
+    }
+    if ($('activeReviewBtn')) {
+      $('activeReviewBtn').classList.toggle('hidden', !showStep3Btn);
+      $('activeReviewBtn').textContent = '🏆 敲定最佳方案';
+    }
+  }
+
   function syncMoodBadgeProgress() {
     const el = $('moodBadge');
     if (!el) return;
     el.classList.remove('stage-1', 'stage-2', 'stage-3', 'stage-4');
+    const isB = state.mode === 'modeB';
     if (state.currentStep === 4) {
       const isConnecting = $('liveConnStatus') && $('liveConnStatus').classList.contains('connecting');
-      el.textContent = (state.isRunning || isConnecting) ? '📊 4/4 自动打分' : '🏆 4/4 自动打分完成';
+      const totalTag = isB ? '4/4' : '3/3';
+      el.textContent = (state.isRunning || isConnecting) ? `📊 ${totalTag} 自动打分` : `🏆 ${totalTag} 自动打分完成`;
       el.classList.add('stage-4');
       return;
     }
     if (!state.isRunning) {
-      el.textContent = '🎯 待开始 · 好句热身';
+      el.textContent = isB ? '⚡ 待开始 · 快问PK' : '🎯 待开始 · 好句热身';
       return;
     }
     if (isBenchmarkSession()) {
@@ -1698,13 +1758,13 @@
       return;
     }
     if (state.currentStep === 1) {
-      el.textContent = '🎯 1/4 好句热身';
+      el.textContent = isB ? '⚡ 1/4 快问PK' : '🎯 1/3 好句热身';
       el.classList.add('stage-1');
     } else if (state.currentStep === 2) {
-      el.textContent = '💬 2/4 痛快畅聊';
+      el.textContent = isB ? '🏓 2/4 五图对打' : '💬 2/3 小专家访谈';
       el.classList.add('stage-2');
     } else if (state.currentStep === 3) {
-      el.textContent = '🎬 3/4 预告片重拍';
+      el.textContent = '🏆 3/4 敲定方案';
       el.classList.add('stage-3');
     }
   }
@@ -1898,33 +1958,48 @@
         ).join('\n')
       : '';
 
-    const step1FlowBlock = (state.mode === 'exam' || (state.activeEchoTargets.length === 0 && !lastHi))
-      ? `   - Step 1: Warmly greet ${childEn} and begin Step 2 immediately.`
-      : `   - Step 1 (30-second Positive Grammar Warm-up — NO negative/wrong examples):
+    let step1FlowBlock = '';
+    if (state.mode === 'exam' || (state.activeEchoTargets.length === 0 && !lastHi)) {
+      step1FlowBlock = `   - Step 1: Warmly greet ${childEn} and begin Step 2 immediately.`;
+    } else if (state.mode === 'modeB') {
+      step1FlowBlock = `   - Step 1 (2-minute This-or-That Picture PK Warm-up — NO negative/wrong examples):
+${echoListText}
+     * STRICT STEP 1 PROCEDURE (Mode B):
+       1) Greet ${childEn} warmly. Pick ONE quick A-vs-B pair from the 5 picture cards on screen and ask him to compare them in 1-2 short sentences (using "...er / more ... than").
+       2) VERIFY HIS GRAMMAR: If he slips (e.g., "more than safer"), NEVER praise it as right — do a crisp 5-second positive binary check ("Quick check: 'safer than' or 'more than safer'?") and let him say it cleanly.
+       3) Do a second quick A-vs-B pair, then jump straight into Step 2!`;
+    } else {
+      step1FlowBlock = `   - Step 1 (1-minute Positive Grammar Warm-up — NO negative/wrong examples):
 ${echoListText}${lastHi ? `\n   Yesterday's Highlight Line: "${lastHi}"` : ''}
      * STRICT STEP 1 PROCEDURE:
-       1) Greet ${childEn} warmly. Give ONE crisp, fun positive model sentence using today's Focus Target (or yesterday's highlight line) and ask ${childEn} to say it cleanly (or make 1 quick clean sentence with it).
-       2) VERIFY HIS GRAMMAR: Listen carefully. If he slips on the Focus Target grammar, NEVER say "Awesome!" — warmly say "Almost! Try saying: '[exact clean sentence]'" and let him fix it cleanly once.
-       3) As soon as he says it grammatically right (or after 1 retry), give 1 short cheerful reaction and smoothly jump straight into Step 2!`;
+       1) Greet ${childEn} warmly. Give ONE crisp positive model sentence using today's Focus Target (or yesterday's highlight line) and ask ${childEn} to make ONE short 1-sentence example with it.
+       2) DO NOT ask an open-ended story question during Step 1! Keep it to ONE short sentence.
+       3) VERIFY HIS GRAMMAR: If he slips on the Focus Target grammar, NEVER praise it as right — warmly say "Almost! Try saying: '[exact clean sentence]'" and let him fix it cleanly once, then jump straight into Step 2!`;
+    }
 
     const customOverrideBlock = customExtra
-      ? `\nPRIMARY TOPIC OVERRIDE (HIGHEST PRIORITY — STRICTLY FOLLOW THIS):\nThe student specifically chose to talk about: "${customExtra}".\nYOU MUST focus Step 2 strictly on "${customExtra}". IGNORE any default preset starter task below that refers to a different sub-topic (such as base building or redstone) unless ${childEn} brings it up first. Break "${customExtra}" into 3 fun, concrete A2+-B1 discussion angles while guiding him to use connected 3-to-4-sentence answers.\n`
+      ? `\nPRIMARY TOPIC OVERRIDE (HIGHEST PRIORITY — STRICTLY FOLLOW THIS):\nThe student specifically chose to talk about: "${customExtra}".\nYOU MUST focus Step 2 strictly on "${customExtra}". IGNORE any default preset starter task below that refers to a different sub-topic (such as base building or redstone) unless ${childEn} brings it up first.\n`
       : '';
 
     let modeBlock = '';
     if (state.mode === 'modeA') {
-      modeBlock = `Mode A (Interest Long-Sentence Builder):
+      modeBlock = `Mode A (Little Expert Clear Storyteller — 12 min):
 Category: ${topic ? topic.title : 'General Interest'}${customExtra ? ` | PRIMARY CUSTOM TOPIC: ${customExtra}` : ''}
-${customExtra ? `Focus task: Discuss "${customExtra}" with 3 fun angles (what they do, why they are cool/dangerous, how to interact with them).` : `Starter task: ${topic ? topic.starterPrompt : ''}`}
-${customOverrideBlock}Goal: Guide him to build 3-to-4-sentence connected answers (Point + because/so that/when + detail). Include 1-2 "Tell me something about..." prompts.`;
+${customExtra ? `Focus task: Interview ${childEn} as a Little Expert on "${customExtra}".` : `Starter task: ${topic ? topic.starterPrompt : ''}`}
+${customOverrideBlock}QUESTION GRANULARITY RULE (CRITICAL):
+- ${childEn} loves sharing deep knowledge, but broad encyclopedic questions ("What else should a smart captain do?", "Why did X work like that?", "Tell me all about...") trigger 90-second monologues that hurt grammar accuracy.
+- Keep turns naturally crisp (20-35s) by ending EVERY turn with ONE concrete short-answer question of these 3 types ONLY:
+  1) Concrete A-or-B choice ("Would you inspect the grand staircase or the engine room first?"),
+  2) In-the-moment dialogue/action ("What would you shout to scared passengers right then?"),
+  3) Single vivid detail or feeling ("Which room sounded loudest when it tilted? / How would you feel?").`;
     } else if (state.mode === 'modeB') {
       const cardsDesc = (topic && topic.cards ? topic.cards : []).map((c) => `${c.label} (${c.hint})`).join(', ');
-      modeBlock = `Mode B (KET Part 2 Interactive Buddy):
+      modeBlock = `Mode B (KET Part 2 Ping-Pong Buddy — 12 min):
 Act as a friendly 9-year-old exam partner taking Cambridge KET Part 2 with him.
 Topic: ${topic ? topic.title : 'Discussion'}${customExtra ? ` | Custom focus: ${customExtra}` : ''}
 5 Picture Options on screen: ${cardsDesc}
 Partner prompt: ${topic ? topic.partnerPrompt : ''}
-${customOverrideBlock}Goal: Discuss and compare options back-and-forth. Leave space and gently encourage him to ask YOU questions ("What about you?", "Do you agree with me?") and agree on the best option. Keep discussing and asking follow-up questions (${(topic && topic.examinerFollowUps ? topic.examinerFollowUps : []).join(' / ')}) until you receive a [System Stage Update].`;
+${customOverrideBlock}PING-PONG RULE: Keep EVERY turn strictly 2 short opinion sentences + 1 crisp question back ("What about you?", "Which one is better?", "Do you agree?"). Aim for 12-15 lively turns across the 5 pictures, leave space for him to ask YOU questions, and follow: ${(topic && topic.examinerFollowUps ? topic.examinerFollowUps : []).join(' / ')} until a [System Stage Update].`;
     } else if (state.mode === 'modeC') {
       modeBlock = `Mode C (KET Part 1 & Impact 1 Sync):
 Topic: ${topic ? topic.title : 'Everyday KET'}${customExtra ? ` | Custom focus: ${customExtra}` : ''}
@@ -1942,12 +2017,12 @@ Part 2 follow-ups: ${(topic && topic.part2FollowUps ? topic.part2FollowUps : [])
 
     const rule4Line = state.mode === 'exam'
       ? `4. EXAMINER NEUTRALITY: Wait patiently when he pauses. NEVER interrupt to lecture or ask him to repeat corrections during the mock exam.`
-      : `4. STORY-FIRST REACTION + VERIFY-BEFORE-PRAISING CORRECTION LOOP (STEP 2):
+      : `4. STORY-FIRST REACTION + LIVE-AUDIO LISTENING + 5-SECOND BINARY CHECK (STEP 2):
    - ALWAYS react warmly to his actual story first (NEVER open with empty generic praise like "I totally agree!" or "Awesome!"), and model natural A2+-B1 English in 2-3 vivid sentences.
-   - Watch for today's focus target PLUS clear high-value structural errors: comparatives ("cool/safer more than"), redundant "is" before verbs ("is might destroyed", "is need to fix", "is let"), "let + obj + to/is", modal/didn't + past tense, and double negatives ("has not no"). Ignore tiny slips like "although...but" or quiet "-ed" endings.
-   - When he makes one of these clear errors, react warmly to his story first, then give ONE brief, friendly open hint (e.g., "Watch out though—you said 'Ultron is might destroyed.' Can you fix that part?") and WAIT.
-   - VERIFY BEFORE PRAISING: Listen carefully to what ${childEn} ACTUALLY says on his repair attempt. NEVER praise a wrong repair! If still wrong, warmly say "Almost!" and offer a clear binary choice or model the exact clean phrase once before moving on.
-   - Guardrail: After one correction finishes, have at least 1 normal warm chat turn before starting another unrelated correction. Keep Step 2 lively and natural.`;
+   - LISTEN DIRECTLY TO HIS LIVE VOICE AUDIO (do NOT rely only on text): catch spoken grammar slips like "water will came in", "can't found", past-tense slips, as well as word-order errors ("more than safer", "rather more than", "lifeboats more", "is might destroyed", "let them to go", "has not no").
+   - When he makes a clear error, react warmly to his story first, then do ONE 5-second positive binary check (e.g., "Quick check: 'water will come in' or 'water will came in'?" or "'safer than' or 'more than safer'?") and WAIT. Never parrot his wrong sentence as confirmation.
+   - VERIFY BEFORE PRAISING: Listen carefully to what ${childEn} ACTUALLY says on his repair attempt. NEVER praise a wrong repair or fabricate praise for a sentence he did not say!
+   - Guardrail: After one correction finishes, have at least 1 normal warm chat turn before starting another unrelated correction.`;
 
     const ch = getEffectiveCharacter();
     const catchphraseLine = ch.enCatchphrase
@@ -2007,7 +2082,9 @@ ${modeBlock}
 
   function syncActiveSessionBar() {
     const ch = getEffectiveCharacter();
-    const stepNames = { 1: 'Step 1 · 好句热身', 2: 'Step 2 · 痛快畅聊', 3: 'Step 3 · 预告片重拍', 4: 'Step 4 · 自动打分' };
+    const stepNames = state.mode === 'modeB'
+      ? { 1: 'Step 1 · 快问PK', 2: 'Step 2 · 五图对打', 3: 'Step 3 · 敲定方案', 4: 'Step 4 · 自动打分' }
+      : { 1: 'Step 1 · 好句热身', 2: 'Step 2 · 小专家访谈', 3: 'Step 2 · 小专家访谈', 4: 'Step 3 · 自动打分' };
     if ($('activeModeLabel')) $('activeModeLabel').textContent = state.mode.toUpperCase();
     if ($('activeCharLabel')) $('activeCharLabel').textContent = `${ch.icon} ${ch.id === 'enderman' ? '末影人' : (ch.id === 'nailong' ? '奶龙' : (ch.id === 'melody' ? '美乐蒂' : (ch.id === 'hulk' ? '博士浩克' : '标准考官')))}`;
     if ($('activeTopicLabel')) $('activeTopicLabel').textContent = getEffectiveTopicContext().displayTitle;
@@ -2056,12 +2133,15 @@ ${modeBlock}
     const skipStep1 = state.mode === 'exam' || state.activeEchoTargets.length === 0;
     state.currentStep = skipStep1 ? 2 : 1;
     state.step1BoyTurns = 0;
+    state.step1CleanTurns = 0;
     state.step2Entered = skipStep1;
     state.step2CoachTurnsSinceNudge = 0;
     state.awaitingRepairVerify = false;
     state.repairFollowUpCount = 0;
     state.step3Triggered = false;
     state.step3WrapSent = false;
+    state.hardStopSent = false;
+    state.finishReminderTriggered = false;
     state.step3StartTranscriptIndex = 0;
     state.subtitleBlindMode = !isBenchmarkSession();
     state.subtitleTeleprompter = false;
@@ -2138,8 +2218,8 @@ ${modeBlock}
     $('pauseBtn').classList.remove('hidden');
     $('muteBtn').classList.remove('hidden');
     $('muteBtn').textContent = '🔇 静音麦克风';
-    $('reviewBtn').classList.remove('hidden');
     $('finishBtn').classList.remove('hidden');
+    syncStepperModeUI();
     applyFocusCollapseState();
 
     startAvatarAnimLoop();
@@ -2776,25 +2856,62 @@ ${modeBlock}
       state.pendingUserText = '';
       added = true;
       evaluateBoyTurnBonuses(finalizedBoyText);
-      if (state.currentStep === 1 && !state.step2Entered) {
+      if (state.hardStopSent && state.ws && state.ws.readyState === WebSocket.OPEN && state.setupDone) {
+        safeSendClientContent(state.ws, {
+          clientContent: {
+            turns: [{
+              role: 'user',
+              parts: [{
+                text: `[HARD STOP REMINDER — do NOT speak yet; apply on NEXT reply]: The 12-minute session is OVER. Reply with ONE warm goodbye sentence ONLY (e.g., "Yes, we are all done for today! Bye-bye, ${state.config.childEnglishName || 'Lucus'}!") and NEVER ask any new question.`,
+              }],
+            }],
+            turnComplete: false,
+          },
+        });
+      } else if (state.currentStep === 1 && !state.step2Entered) {
         state.step1BoyTurns += 1;
         const hit = detectStep2CoachingHint(finalizedBoyText);
         const boyWords = (finalizedBoyText.match(/[a-zA-Z]+(?:'[a-zA-Z]+)?/g) || []).length;
         const childEn = state.config.childEnglishName || 'Lucus';
-        if (hit && state.step1BoyTurns < 3 && state.ws && state.ws.readyState === WebSocket.OPEN && state.setupDone) {
-          safeSendClientContent(state.ws, {
-            clientContent: {
-              turns: [{
-                role: 'user',
-                parts: [{
-                  text: `[Coach Silent Note — do NOT speak yet; apply on your NEXT reply]: In Step 1 Warm-up, ${childEn} just said "${finalizedBoyText.slice(0, 120)}", which still slipped on (${hit.hint}). Do NOT praise it as right! Warmly say "Almost! Try saying: '${state.activeEchoTargets[0]?.goodExample || ''}'" and let him say it cleanly once before starting Step 2.`,
+        if (state.mode === 'modeB') {
+          if (hit && state.step1BoyTurns < 3 && state.ws && state.ws.readyState === WebSocket.OPEN && state.setupDone) {
+            safeSendClientContent(state.ws, {
+              clientContent: {
+                turns: [{
+                  role: 'user',
+                  parts: [{
+                    text: `[Coach Silent Note — do NOT speak yet]: In Mode B PK Warm-up, ${childEn} slipped on (${hit.hint}). Do NOT praise as right! Do a 5-second positive binary check and let him say it cleanly.`,
+                  }],
                 }],
-              }],
-              turnComplete: false,
-            },
-          });
-        } else if (state.step1BoyTurns >= 2 || (!hit && boyWords >= 5)) {
-          maybeAdvanceToStep2('✅ 好句热身过关！进入 7 分钟痛快畅聊！', true);
+                turnComplete: false,
+              },
+            });
+          } else if (!hit && boyWords >= 4) {
+            state.step1CleanTurns += 1;
+            if (state.step1CleanTurns >= 2) {
+              maybeAdvanceToStep2('⚡ 快问 PK 过关！进入 7.5 分钟五图乒乓对打！', true, { awardWarmup: true });
+            }
+          } else if (state.step1BoyTurns >= 3) {
+            maybeAdvanceToStep2('🏓 热身结束，进入五图乒乓对打！', true, { awardWarmup: state.step1CleanTurns >= 1 });
+          }
+        } else {
+          if (hit && state.step1BoyTurns < 2 && state.ws && state.ws.readyState === WebSocket.OPEN && state.setupDone) {
+            safeSendClientContent(state.ws, {
+              clientContent: {
+                turns: [{
+                  role: 'user',
+                  parts: [{
+                    text: `[Coach Silent Note — do NOT speak yet; apply on your NEXT reply]: In Step 1 Warm-up, ${childEn} just said "${finalizedBoyText.slice(0, 120)}", which still slipped on (${hit.hint}). Do NOT praise it as right! Warmly say "Almost! Try saying: '${state.activeEchoTargets[0]?.goodExample || ''}'" and let him say it cleanly once before starting Step 2.`,
+                  }],
+                }],
+                turnComplete: false,
+              },
+            });
+          } else if (!hit && boyWords >= 4) {
+            maybeAdvanceToStep2('✅ 好句热身过关！进入 11 分钟小专家访谈！', true, { awardWarmup: true });
+          } else if (state.step1BoyTurns >= 2) {
+            maybeAdvanceToStep2('💬 热身结束，进入小专家访谈！', true, { awardWarmup: false });
+          }
         }
       } else if (state.mode !== 'exam' && state.currentStep === 2) {
         state.step2CoachTurnsSinceNudge += 1;
@@ -2835,14 +2952,19 @@ ${modeBlock}
               state.awaitingRepairVerify = false;
               state.repairFollowUpCount = 0;
             }
-            if (state.step2CoachTurnsSinceNudge >= 5) {
+            if (state.step2CoachTurnsSinceNudge >= 3) {
               state.step2CoachTurnsSinceNudge = 0;
+              const remStr = formatTimeMMSS(Math.max(0, getSessionTargetSec() - state.elapsedSec));
+              const focusCue = state.activeEchoTargets[0]?.targetCue || 'comparative/past tense';
+              const modeRule = state.mode === 'modeB'
+                ? 'Mode B Ping-Pong: keep 2 short opinion sentences + 1 quick question back across the 5 pictures.'
+                : 'Mode A Little Expert: end with ONE concrete A-or-B, in-the-moment dialogue, or single-feeling question (NO broad why/encyclopedic prompt); listen on live audio for spoken tense/modal slips.';
               safeSendClientContent(state.ws, {
                 clientContent: {
                   turns: [{
                     role: 'user',
                     parts: [{
-                      text: '[Coach Silent Note — do NOT speak yet]: Stay in Step 2 (do NOT wrap up or say "we finished" yet); avoid generic praise openers ("I totally/completely agree", "Awesome"), and react naturally to his story.',
+                      text: `[State: ${state.mode} Step 2 | Left ${remStr} | Watch: ${focusCue} | ${modeRule} | Never wrap up early or use generic praise openers.]`,
                     }],
                   }],
                   turnComplete: false,
@@ -2995,23 +3117,34 @@ ${modeBlock}
       if ($('activeCountdown')) $('activeCountdown').textContent = formatted;
       updateLiveStageSignal(false);
 
-      if (state.mode !== 'exam' && state.elapsedSec === 420 && !state.step3Triggered) {
+      if (state.mode === 'modeB' && state.elapsedSec === 120 && state.currentStep === 1 && !state.step2Entered) {
+        maybeAdvanceToStep2('🏓 2 分钟快问 PK 结束，进入五图乒乓对打！', true, { awardWarmup: state.step1CleanTurns >= 1 });
+      } else if (state.mode === 'modeA' && state.elapsedSec === 75 && state.currentStep === 1 && !state.step2Entered) {
+        maybeAdvanceToStep2('💬 进入 11 分钟小专家访谈！', true, { awardWarmup: false });
+      } else if (state.mode === 'modeB' && state.elapsedSec === 570 && !state.step3Triggered) {
         triggerStep3Review(false);
-      } else if (state.mode !== 'exam' && state.elapsedSec === 505 && !state.step3WrapSent) {
+      } else if (state.mode !== 'exam' && state.elapsedSec === 690 && !state.step3WrapSent) {
         state.step3WrapSent = true;
         const childEn = state.config.childEnglishName || 'Lucus';
         sendQuietStageTransition(
-          `35 seconds left! Finish ${childEn}'s final Movie Trailer ending sentence, give him 1 specific praise on the coolest clean line he nailed today, and wrap up warmly.`,
+          `30 seconds left! Wrap up the current point warmly, praise ONE real clean sentence ${childEn} actually said today, and get ready to say goodbye.`,
           { silent: true }
         );
-      } else if (remain === 0) {
-        stopTimer();
+      } else if (remain === 0 && !state.finishReminderTriggered) {
+        state.finishReminderTriggered = true;
+        if (state.mode !== 'exam' && !state.hardStopSent) {
+          state.hardStopSent = true;
+          sendQuietStageTransition(
+            'HARD STOP — TIME IS UP! The 12-minute training is finished. Do NOT ask any new question or open any new topic. Reply with ONE warm goodbye sentence ONLY and stop.',
+            { silent: true }
+          );
+        }
         startFinishCountdownReminder();
       }
     }, 1000);
   }
 
-  function maybeAdvanceToStep2(reasonText, notifyAi) {
+  function maybeAdvanceToStep2(reasonText, notifyAi, opts = {}) {
     if (state.currentStep !== 1 || state.step2Entered) return;
     state.currentStep = 2;
     state.step2Entered = true;
@@ -3020,10 +3153,10 @@ ${modeBlock}
     updateStepperUI();
     syncActiveSessionBar();
     updateLiveStageSignal(true);
-    appendTranscript('system', reasonText || '✅ 旧错通关完成，已进入 Step 2 主题实战！');
-    if (state.mode !== 'exam' && !state.pearlStats.warmupBonus) {
+    appendTranscript('system', reasonText || '✅ 热身完成，已进入主训练！');
+    if (state.mode !== 'exam' && opts.awardWarmup !== false && !state.pearlStats.warmupBonus) {
       state.pearlStats.warmupBonus = 1;
-      awardPearl('🎯 好句热身过关！+1', 1);
+      awardPearl('🎯 热身通关！+1', 1);
     }
     if (notifyAi) {
       sendQuietStageTransition(getEffectiveTopicContext().step2TransitionPrompt);
@@ -3046,11 +3179,11 @@ ${modeBlock}
     if (!overlay || !numEl || !tipEl) return;
 
     const isBm = isBenchmarkSession();
-    if (badgeEl) badgeEl.textContent = isBm ? '⏰ 8 分钟月考时间到' : '⏰ 9 分钟训练完成';
+    if (badgeEl) badgeEl.textContent = isBm ? '⏰ 8 分钟月考时间到' : '⏰ 12 分钟训练完成';
     state.finishCountdownSec = 10;
     overlay.classList.remove('hidden', 'done');
     numEl.textContent = '10';
-    tipEl.textContent = isBm ? '8 分钟参考时限已到，准备点「结束打分」' : '9 分钟已到，准备收尾并点「结束并打分」';
+    tipEl.textContent = isBm ? '8 分钟参考时限已到，准备点「结束打分」' : '12 分钟已到，准备收尾并点「结束并打分」';
     playRewardChime();
 
     state.finishCountdownTimerId = setInterval(() => {
@@ -3068,7 +3201,7 @@ ${modeBlock}
         overlay.classList.add('done');
         numEl.textContent = '⏰';
         tipEl.textContent = '时间到！请点击「结束并打分」查看报告';
-        appendTranscript('system', isBm ? '⏰ 8 分钟月考参考时间已到，可以点击「结束打分」生成本场报告！' : '⏰ 9 分钟训练已到，可以点击「结束并打分」生成本场报告！');
+        appendTranscript('system', isBm ? '⏰ 8 分钟月考参考时间已到，可以点击「结束打分」生成本场报告！' : '⏰ 12 分钟训练已到，可以点击「结束并打分」生成本场报告！');
         playRewardChime();
       }
     }, 1000);
@@ -3115,19 +3248,27 @@ ${modeBlock}
         : `📏 月考基线 v1 进行中（固定 10 题，参考剩余 ${formatTimeMMSS(remain)}）`;
     } else if (state.mode === 'exam') {
       el.textContent = `📝 全真模考进行中 · 请按考官引导完成全部题目（剩余 ${formatTimeMMSS(remain)}）`;
-    } else if (step === 1) {
-      el.textContent = '🎯 第 1/3 阶段 · 30 秒好句热身（说对正例语法即开聊）';
-    } else if (step === 2) {
-      const toStep3 = Math.max(0, 420 - state.elapsedSec);
-      el.textContent = `💬 第 2/3 阶段 · 7 分钟痛快畅聊（距「预告片重拍」还有 ${formatTimeMMSS(toStep3)}）`;
-    } else if (step === 3) {
-      if (state.elapsedSec >= 505) {
-        el.textContent = `🏁 即将杀青：补完最后 1 句结尾即可点击「结束打分」（剩余 ${formatTimeMMSS(remain)}）`;
+    } else if (state.mode === 'modeB') {
+      if (step === 1) {
+        el.textContent = '⚡ 第 1/3 阶段 · 2 分钟快问 PK（二选一短句对比）';
+      } else if (step === 2) {
+        const toStep3 = Math.max(0, 570 - state.elapsedSec);
+        el.textContent = `🏓 第 2/3 阶段 · 7.5 分钟五图乒乓对打（距敲定方案还有 ${formatTimeMMSS(toStep3)}）`;
+      } else if (step === 3) {
+        el.textContent = `🏆 第 3/3 阶段 · 敲定唯一最佳方案并陈述理由（剩余 ${formatTimeMMSS(remain)}）`;
       } else {
-        el.textContent = `🎬 第 3/3 阶段 · 电影预告片重拍：提词器已亮，跟着酷台词重拍 + 自创结尾（剩余 ${formatTimeMMSS(remain)}）`;
+        el.textContent = '📊 自动打分与归档中...';
+      }
+    } else if (step === 1) {
+      el.textContent = '🎯 第 1/2 阶段 · 1 分钟正例短热身（说对 1 句即开聊）';
+    } else if (step === 2) {
+      if (state.elapsedSec >= 690) {
+        el.textContent = `🏁 即将收尾（剩余 ${formatTimeMMSS(remain)}）`;
+      } else {
+        el.textContent = `💬 第 2/2 阶段 · 11 分钟小专家清晰表达访谈（剩余 ${formatTimeMMSS(remain)}）`;
       }
     } else {
-      el.textContent = '📊 第 4 阶段 · 自动打分与归档中...';
+      el.textContent = '📊 自动打分与归档中...';
     }
     if (flash) {
       el.classList.remove('stage-flash');
@@ -3167,33 +3308,23 @@ ${modeBlock}
   }
 
   function triggerStep3Review(manual) {
+    if (state.mode !== 'modeB') return;
     state.step3Triggered = true;
     state.currentStep = 3;
     state.step3StartTranscriptIndex = state.transcript.length;
-    state.subtitleTeleprompter = true;
-    syncSubtitleBlindUI();
     updateStepperUI();
     syncActiveSessionBar();
     updateLiveStageSignal(true);
     const childEn = state.config.childEnglishName || 'Lucus';
-    const recentBoy = state.transcript
-      .filter((m) => m.role === 'boy')
-      .slice(-8)
-      .map((m) => m.text)
-      .join(' | ')
-      .slice(0, 900);
-    const targetSummary = state.activeEchoTargets
-      .map((e) => `${e.title} (${e.goodExample})`)
-      .join('; ');
     sendQuietStageTransition(
-      `Time for Step 3: Movie Trailer Highlight Remake (2 minutes left)! Pause topic chat now. Pick the coolest 2-to-3-sentence story moment from ${childEn}'s recent lines ("${recentBoy}"), and rewrite it into a super-cool, natural, grammatically CLEAN 2-to-3-sentence "Movie Trailer" script (fixing past tense, comparatives, and removing any redundant "is" before verbs; prioritize: ${targetSummary || 'clean past tense and single-verb structure'}). Do STRICTLY two turns: Turn A (Director Demo & Take 1): excitedly say "That part was epic! Let's record the Movie Trailer version!", read the 2-3 clean trailer lines aloud with cool energy, and ask ${childEn} to perform them like a voice actor. Listen carefully: if he slips on key grammar, warmly say "Awesome energy! Let's do one quick Take 2 on [that phrase] to make it cinema-perfect!" and let him nail it cleanly. Turn B (New Ending): once he nails it, say "Cinema-perfect! Now add ONE brand-new ending sentence of your own to finish the trailer!" UNBREAKABLE: NEVER wrap up or say "goodbye" until you receive the next [System Stage Update] saying "35 seconds left!".`,
+      `Time for Step 3: Final Decision (2.5 minutes left)! Help ${childEn} agree with you on the ONE single best option from the 5 picture cards, then ask him to give 2-3 sentences in his OWN words explaining why it is the best choice. Do NOT wrap up or say goodbye until you receive the 30-second wrap-up update.`,
       { silent: !manual }
     );
     appendTranscript(
       'system',
       manual
-        ? '🎬 [已手动切换至第 3 阶段：电影预告片高光重拍（提词器已开启）]'
-        : '🎬 已自动进入第 3 阶段：电影预告片高光重拍（提词器已自动开启）！'
+        ? '🏆 [已手动切换至第 3 阶段：敲定唯一最佳方案（2.5 分钟共识陈述）]'
+        : '🏆 已自动进入第 3 阶段：敲定唯一最佳方案（2.5 分钟共识陈述）！'
     );
   }
 
@@ -3765,6 +3896,7 @@ ${modeBlock}
     $('reconnectBanner').classList.remove('paused-mode');
     $('manualReconnectBtn').classList.add('hidden');
     if ($('trialModeToggle')) $('trialModeToggle').disabled = false;
+    syncStepperModeUI();
     applyFocusCollapseState();
     syncMoodBadgeProgress();
   }
@@ -3808,7 +3940,7 @@ ${modeBlock}
 
   async function finishAndScore() {
     const skipConfirm = isBenchmarkSession() || state.benchmarkDone;
-    if (state.isRunning && !state.sessionIsTrial && !skipConfirm && state.elapsedSec < 480) {
+    if (state.isRunning && !state.sessionIsTrial && !skipConfirm && state.elapsedSec < 600) {
       const mins = Math.floor(state.elapsedSec / 60);
       const secs = state.elapsedSec % 60;
       if (!window.confirm(`当前训练已进行 ${mins} 分 ${secs} 秒，确定要提前结束并打分吗？`)) {
@@ -3957,16 +4089,16 @@ ${modeBlock}
     await applyLedgerUpdates(evaluation.ledgerUpdates);
 
     // Compute & persist end-of-session pearl rewards using locked session snapshot
-    const finishBonus = boyLines.length >= 3 ? 2 : 0;
-    const step3BoyLines = state.step3Triggered
-      ? state.transcript.slice(state.step3StartTranscriptIndex).filter((m) => m.role === 'boy')
-      : [];
-    const trailerBonus = (state.mode !== 'exam' && state.step3Triggered && step3BoyLines.length >= 1) ? 2 : 0;
+    const totalBoyWords = boyLines.reduce((acc, m) => acc + ((m.text.match(/[a-zA-Z]+(?:'[a-zA-Z]+)?/g) || []).length), 0);
+    const finishBonus = state.mode === 'exam'
+      ? (boyLines.length >= 3 ? 2 : 0)
+      : (boyLines.length >= 6 && totalBoyWords >= 150 ? 3 : (boyLines.length >= 3 ? 1 : 0));
+    const trailerBonus = 0;
     const targetUsedTotal = (evaluation.ledgerUpdates?.targetEvaluations || [])
       .reduce((acc, ev) => acc + (Number(ev.usedCorrectlyCount) || 0), 0);
     const selfCorrCount = Math.max(0, Number(evaluation.selfCorrectedCount) || 0);
     const grammarPoints = targetUsedTotal * 1.0 + selfCorrCount * 0.5;
-    const usedCorrectlyBonus = Math.min(3, Math.floor(grammarPoints));
+    const usedCorrectlyBonus = Math.min(4, Math.floor(grammarPoints));
     const selfCorrectedBonus = 0;
     const unappliedPeekPenalty = Math.max(0, (snapPearlStats.peekPenalty || 0) - (snapPearlStats.peekPenaltyAppliedLive || 0));
     const endBonus = finishBonus + trailerBonus + usedCorrectlyBonus - unappliedPeekPenalty;
@@ -4231,7 +4363,7 @@ Return STRICT JSON matching this exact schema:
   }
 }
 IMPORTANT FOR targetEvaluations & selfCorrectedCount:
-- ONLY count usedCorrectlyCount and hitCount on ${childEn}'s spontaneous Step 2 chat turns (NOT Step 1 warm-up echoes or Step 3 Movie Trailer repetition). DO NOT count bare phrase repeats as usedCorrectlyCount!
+- ONLY count usedCorrectlyCount and hitCount on ${childEn}'s spontaneous main-session turns (Step 2 and Mode B Step 3, NOT Step 1 warm-up echoes). DO NOT count bare phrase repeats as usedCorrectlyCount!
 - selfCorrectedCount: number of times ${childEn} genuinely fixed his own grammar error after a coach prompt during Step 2 or Step 3; list each as "原错 -> 改对的原句" in selfCorrectedExamples.
 Keep newPatterns empty [] unless a brand-new high-frequency error appeared that is NOT covered by any item in Existing Active Error Ledger. Limit newPatterns to at most 1 item.`;
 
@@ -5270,7 +5402,6 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
     else if (s.echoIdsLit && s.echoIdsLit.size > 0) parts.push(`热身通关 +${s.echoIdsLit.size}`);
     if (s.topicCuePearls > 0) parts.push(`连接词 +${s.topicCuePearls}`);
     if (s.questionCount > 0) parts.push(`主动提问 +${s.questionCount}`);
-    if (s.trailerBonus > 0) parts.push(`预告片重拍 +${s.trailerBonus}`);
     if (s.usedCorrectlyBonus > 0) parts.push(`语法清晰 +${s.usedCorrectlyBonus}`);
     if (s.finishBonus > 0) parts.push(`完赛 +${s.finishBonus}`);
     if (s.peekPenalty > 0) parts.push(`偷看超3次 -${s.peekPenalty}`);
