@@ -858,8 +858,8 @@ select, input[type="text"], input[type="password"] {
 /* Center 1:1 Portrait Stage */
 .portrait-stage {
   position: relative;
-  width: min(100%, clamp(240px, 33vh, 320px));
-  max-width: 320px;
+  width: min(100%, clamp(295px, 41vh, 380px));
+  max-width: 380px;
   aspect-ratio: 1 / 1;
   margin: 0 auto;
   border-radius: 20px;
