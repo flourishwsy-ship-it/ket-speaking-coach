@@ -81,12 +81,12 @@
   };
 
   const WHEEL_SLICES = [
-    { points: 10, weight: 89,  label: '10 分', tier: '保底', color: '#0284c7' },
-    { points: 15, weight: 7,   label: '15 分', tier: '能量', color: '#059669' },
-    { points: 20, weight: 2,   label: '20 分', tier: '稀有', color: '#7c3aed' },
-    { points: 30, weight: 1,   label: '30 分', tier: '史诗', color: '#d97706' },
-    { points: 40, weight: 0.6, label: '40 分', tier: '超凡', color: '#ec4899' },
-    { points: 50, weight: 0.4, label: '50 分', tier: '传说', color: '#dc2626' },
+    { points: 10, weight: 68, label: '10 分', tier: '保底', color: '#0284c7' },
+    { points: 15, weight: 20, label: '15 分', tier: '能量', color: '#059669' },
+    { points: 20, weight: 7,  label: '20 分', tier: '稀有', color: '#7c3aed' },
+    { points: 30, weight: 3,  label: '30 分', tier: '史诗', color: '#d97706' },
+    { points: 40, weight: 1,  label: '40 分', tier: '超凡', color: '#ec4899' },
+    { points: 50, weight: 1,  label: '50 分', tier: '传说', color: '#dc2626' },
   ];
 
   const DEFAULT_REWARDS = {
