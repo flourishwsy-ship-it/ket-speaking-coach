@@ -129,6 +129,10 @@
     sessionIsTrial: false,
     isConfigExpandedInLive: false,
     subtitleLargeFont: false,
+    subtitleBlindMode: false,
+    subtitleTeleprompter: false,
+    subtitlePeekTimerId: null,
+    step3StartTranscriptIndex: 0,
     sessionId: '',
     sessionStartIso: '',
     elapsedSec: 0,
@@ -136,6 +140,8 @@
     step1BoyTurns: 0,
     step2Entered: false,
     step2CoachTurnsSinceNudge: 0,
+    awaitingRepairVerify: false,
+    repairFollowUpCount: 0,
     step3Triggered: false,
     step3WrapSent: false,
     finishCountdownSec: 0,
@@ -151,10 +157,18 @@
     isReconnecting: false,
     manualStopping: false,
     goAwayPending: false,
-    pendingStageInstruction: '',
+    pendingStageInstruction: null,
     stageFlushTimerId: null,
     audioGateUntilMs: 0,
     aiAudioEndMs: 0,
+    aiTurnActive: false,
+    bargeInStreak: 0,
+    benchmarkDone: false,
+    lastFailedAudio: null,
+    idbPendingChunks: [],
+    idbSeq: 0,
+    idbTotalSamples: 0,
+    idbBackups: {},
     reconnectAudioBuffer: [],
     silentKeepaliveCounter: 0,
     zeroMicChunks: 0,
@@ -179,6 +193,7 @@
       topicCuePearls: 0,
       longSentenceCount: 0,
       questionCount: 0,
+      trailerBonus: 0,
       finishBonus: 0,
       lastBoyTextNormalized: '',
     },
@@ -246,6 +261,21 @@
       throw new Error(`HTTP ${res.status}: ${text}`);
     }
     return text ? JSON.parse(text) : null;
+  }
+
+  async function fetchWithTimeout(url, options = {}, timeoutMs = 25000) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(new Error(`请求超时 (${Math.round(timeoutMs / 1000)}s)`)), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: ctrl.signal });
+    } catch (err) {
+      if (err && (err.name === 'AbortError' || String(err.message || '').includes('aborted'))) {
+        throw new Error(`请求超时 (${Math.round(timeoutMs / 1000)}s)`);
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   // ---------------- Initialization ----------------
@@ -410,7 +440,9 @@
 
     bindEvents();
     await Promise.all([loadConfig(), loadTopics(), loadLedger(), loadSessions(), loadRewards()]);
+    await refreshLocalAudioBackups();
     renderTopicOptions();
+    syncIdleCountdownUI();
     renderEchoAndScaffold();
     renderCharacterStage();
     renderLedgerTab();
@@ -515,6 +547,7 @@
       document.querySelectorAll('.mode-pill').forEach((b) => b.classList.toggle('active', b === btn));
       $('modeBadge').textContent = btn.textContent.split('·')[0].trim();
       renderTopicOptions();
+      syncIdleCountdownUI();
       renderEchoAndScaffold();
       renderCharacterStage();
     });
@@ -551,6 +584,7 @@
 
     $('topicSelect').addEventListener('change', (e) => {
       state.selectedTopicId = e.target.value;
+      syncIdleCountdownUI();
       renderEchoAndScaffold();
     });
     if ($('aiGenTopicBtn')) {
@@ -616,6 +650,15 @@
       $('transcriptBox').classList.toggle('large-font', state.subtitleLargeFont);
       $('subtitleSizeBtn').textContent = state.subtitleLargeFont ? '🔍 标准字幕' : '🔍 大字字幕';
     });
+    if ($('peekSubtitleBtn')) {
+      $('peekSubtitleBtn').addEventListener('click', peekLatestAiSubtitle);
+    }
+    if ($('toggleBlindSubtitleBtn')) {
+      $('toggleBlindSubtitleBtn').addEventListener('click', () => {
+        state.subtitleBlindMode = !state.subtitleBlindMode;
+        syncSubtitleBlindUI();
+      });
+    }
 
     $('pearlRulesBtn').addEventListener('click', () => {
       $('pearlRulesPopover').classList.toggle('hidden');
@@ -625,6 +668,19 @@
       if (!state.isRunning) return;
       state.reconnectAttempts = 0;
       performSeamlessReconnect('正在手动重新连接...');
+    });
+
+    window.addEventListener('pagehide', () => {
+      if (state.isRunning && !state.sessionIsTrial) {
+        flushIdbAudioChunks();
+      }
+    });
+    window.addEventListener('beforeunload', (e) => {
+      if (state.isRunning && !state.sessionIsTrial) {
+        flushIdbAudioChunks();
+        e.preventDefault();
+        e.returnValue = '';
+      }
     });
 
     $('openWheelFromTabBtn').addEventListener('click', () => {
@@ -894,6 +950,82 @@
     return list.find((t) => t.id === state.selectedTopicId) || list[0] || null;
   }
 
+  function isBenchmarkSession() {
+    const t = getSelectedTopic();
+    return state.mode === 'exam' && Boolean(t && t.benchmark);
+  }
+
+  function getSessionTargetSec() {
+    return isBenchmarkSession() ? 480 : 540;
+  }
+
+  function getLastHighlightSentence() {
+    const list = Array.isArray(state.sessions) ? state.sessions.slice() : [];
+    list.sort((a, b) => String(b.startedAt || b.id).localeCompare(String(a.startedAt || a.id)));
+    for (const s of list) {
+      if (!s || s.mode === 'exam' || !s.evaluation) continue;
+      const hi = String(s.evaluation.highlightSentence || (s.evaluation.upgrades && s.evaluation.upgrades[0] && s.evaluation.upgrades[0].upgraded) || '').trim();
+      if (hi) return hi;
+    }
+    return '';
+  }
+
+  function syncSubtitleBlindUI() {
+    const box = $('transcriptBox');
+    const peekBtn = $('peekSubtitleBtn');
+    const toggleBtn = $('toggleBlindSubtitleBtn');
+    const banner = $('blindSubtitleBanner');
+    const isBlindActive = Boolean(state.subtitleBlindMode && !state.subtitleTeleprompter);
+    if (box) {
+      box.classList.toggle('blind-mode', isBlindActive);
+      box.classList.toggle('teleprompter-mode', Boolean(state.subtitleTeleprompter));
+    }
+    if (peekBtn) {
+      peekBtn.classList.toggle('hidden', !(state.isRunning && isBlindActive));
+    }
+    if (toggleBtn) {
+      toggleBtn.textContent = state.subtitleBlindMode ? '🙈 盲听中' : '👁️ 字幕已开';
+    }
+    if (banner) {
+      if (state.subtitleTeleprompter) {
+        banner.classList.remove('hidden');
+        banner.classList.add('teleprompter');
+        banner.textContent = '🎬 预告片提词器已自动开启 · 跟着酷台词重拍一遍，再加 1 句自己的结尾！';
+      } else if (state.isRunning && isBlindActive) {
+        banner.classList.remove('hidden', 'teleprompter');
+        banner.textContent = '🎧 盲听练耳中 · 听不懂可先用英文问 AI，或点右上角「👀 偷看上一句」';
+      } else {
+        banner.classList.add('hidden');
+        banner.classList.remove('teleprompter');
+      }
+    }
+  }
+
+  function peekLatestAiSubtitle() {
+    const box = $('transcriptBox');
+    if (!box) return;
+    box.querySelectorAll('.peek-reveal').forEach((el) => el.classList.remove('peek-reveal'));
+    const aiMsgs = box.querySelectorAll('.msg.ai');
+    const target = aiMsgs.length ? aiMsgs[aiMsgs.length - 1] : null;
+    if (!target) return;
+    target.classList.add('peek-reveal');
+    target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (state.subtitlePeekTimerId) {
+      clearTimeout(state.subtitlePeekTimerId);
+    }
+    state.subtitlePeekTimerId = setTimeout(() => {
+      state.subtitlePeekTimerId = null;
+      if (target) target.classList.remove('peek-reveal');
+    }, 6000);
+  }
+
+  function syncIdleCountdownUI() {
+    if (state.isRunning) return;
+    const formatted = formatTimeMMSS(getSessionTargetSec());
+    if ($('countdownTimer')) $('countdownTimer').textContent = formatted;
+    if ($('activeCountdown')) $('activeCountdown').textContent = formatted;
+  }
+
   function getEffectiveTopicContext() {
     const topic = getSelectedTopic();
     const customExtra = $('customTopicInput') ? $('customTopicInput').value.trim() : '';
@@ -952,36 +1084,36 @@
     const active = state.ledger.filter((item) => item.status !== 'mastered');
     const rank = { P0: 0, P1: 1, P2: 2 };
     active.sort((a, b) => (rank[a.priority] ?? 9) - (rank[b.priority] ?? 9) || (b.occurrences || 0) - (a.occurrences || 0));
-    return active.slice(0, 2);
+    return active.slice(0, 1);
   }
 
   function renderEchoAndScaffold() {
     const echoTargets = getTopActiveEchoTargets();
     state.activeEchoTargets = echoTargets;
+    const lastHighlight = getLastHighlightSentence();
 
     if ($('step1TimeHint')) {
       if (state.mode === 'exam') $('step1TimeHint').textContent = '模考直接进入 Part 1';
-      else if (echoTargets.length === 0) $('step1TimeHint').textContent = '无待消灭旧错 · 直接实战';
-      else $('step1TimeHint').textContent = `今日 ${echoTargets.length} 条 · 逐条通关（不限时）`;
+      else if (echoTargets.length === 0) $('step1TimeHint').textContent = '无待攻克重点 · 直接畅聊';
+      else $('step1TimeHint').textContent = '30 秒语法热身（只看正例）';
     }
 
     const echoWrap = $('echoCheckCards');
-    const hideExamples = state.isRunning && state.currentStep >= 2;
     if (echoTargets.length === 0) {
-      echoWrap.innerHTML = '<div class="empty-hint">太棒了！目前没有待消灭的旧错。</div>';
+      echoWrap.innerHTML = lastHighlight
+        ? `<div class="echo-card"><div class="echo-examples"><span class="good">🎬 上次高光好句：${escapeHtml(lastHighlight)}</span></div></div>`
+        : '<div class="empty-hint">太棒了！目前没有待攻克的重点句型。</div>';
     } else {
       echoWrap.innerHTML = echoTargets.map((item) => {
-        const isLit = state.litCues.has(item.targetCue.toLowerCase());
         return `
-          <div class="echo-card ${isLit ? 'lit' : ''}" data-cue="${escapeHtml(item.targetCue)}">
+          <div class="echo-card" data-cue="${escapeHtml(item.targetCue)}">
             <div class="echo-card-top">
               <span>[${escapeHtml(item.priority)}] ${escapeHtml(item.title)}</span>
-              <span>${isLit ? '💎 已点亮' : `连对 ${item.cleanStreak || 0}/3`}</span>
+              <span>连对 ${item.cleanStreak || 0}/3</span>
             </div>
             <div class="echo-examples">
-              ${hideExamples
-                ? `<span class="good">💡 自主提取提示：${escapeHtml(item.targetCue)}</span>`
-                : `<span class="bad">❌ ${escapeHtml(item.badExample)}</span><span class="good">→ ✅ ${escapeHtml(item.goodExample)}</span>`}
+              <span class="good">✅ 正确示范：${escapeHtml(item.goodExample)}</span>
+              ${lastHighlight ? `<span class="good">🎬 上次高光好句：${escapeHtml(lastHighlight)}</span>` : ''}
             </div>
           </div>`;
       }).join('');
@@ -1080,6 +1212,7 @@
       topicCuePearls: 0,
       longSentenceCount: 0,
       questionCount: 0,
+      trailerBonus: 0,
       finishBonus: 0,
       usedCorrectlyBonus: 0,
       selfCorrectedBonus: 0,
@@ -1134,27 +1267,9 @@
   function detectCuesInText(text) {
     if (!text) return;
     const lower = text.toLowerCase();
-    const wordCount = (text.match(/[a-zA-Z]+(?:'[a-zA-Z]+)?/g) || []).length;
     let changed = false;
-    let echoAwards = 0;
 
-    // 1. Check active echo targets (up to 2 pearls, require full sentence >= 6 words)
-    state.activeEchoTargets.forEach((item) => {
-      const key = String(item.targetCue || '').toLowerCase();
-      if (!key) return;
-      if (wordCount >= 6 && matchesCueText(lower, key)) {
-        if (!state.litCues.has(key)) {
-          state.litCues.add(key);
-          changed = true;
-        }
-        if (!state.pearlStats.echoIdsLit.has(item.id) && state.pearlStats.echoIdsLit.size < 2) {
-          state.pearlStats.echoIdsLit.add(item.id);
-          echoAwards += 1;
-        }
-      }
-    });
-
-    // 2. Check topic scaffold cues (1 pearl per 2 newly lit cues, max 2 pearls)
+    // Check topic scaffold cues (visual lighting + at most 1 pearl per 3 cues)
     state.activeCueList.forEach((cue) => {
       const key = cue.toLowerCase();
       if (state.litCues.has(key)) return;
@@ -1168,7 +1283,7 @@
       }
     });
 
-    const targetTopicPearls = Math.min(2, Math.floor(state.pearlStats.topicCuesLit.size / 2));
+    const targetTopicPearls = Math.min(1, Math.floor(state.pearlStats.topicCuesLit.size / 3));
     const topicDelta = Math.max(0, targetTopicPearls - state.pearlStats.topicCuePearls);
     if (topicDelta > 0) {
       state.pearlStats.topicCuePearls = targetTopicPearls;
@@ -1178,20 +1293,8 @@
       renderTargetBubbles(state.activeCueList);
       renderEchoAndScaffold();
     }
-    if (echoAwards > 0) {
-      awardPearl('🎯 消灭今日旧错！+1', echoAwards);
-    } else if (topicDelta > 0) {
-      awardPearl('💎 连接词连亮 2 个！+1', topicDelta);
-    }
-
-    if (
-      state.isRunning &&
-      state.currentStep === 1 &&
-      !state.step2Entered &&
-      state.activeEchoTargets.length > 0 &&
-      state.pearlStats.echoIdsLit.size >= state.activeEchoTargets.length
-    ) {
-      maybeAdvanceToStep2('🎉 今日旧错全部点亮通关！进入 Step 2 主题实战！', false);
+    if (topicDelta > 0) {
+      awardPearl('💎 连接词连亮 3 个！+1', topicDelta);
     }
   }
 
@@ -1202,30 +1305,34 @@
     state.pearlStats.lastBoyTextNormalized = norm;
 
     const words = text.match(/[a-zA-Z]+(?:'[a-zA-Z]+)?/g) || [];
-    const hasConnector = /\b(because|so that|when|if|although|while|before|after|however|unless)\b|\bmore\s+\w+\s+than\b/i.test(text);
-    if (words.length >= 15 && hasConnector && state.pearlStats.longSentenceCount < 1) {
-      state.pearlStats.longSentenceCount += 1;
-      awardPearl('🌟 长句能量连击！+1', 1);
-      return;
-    }
-
-    const hasQuestion = /\?|\b(what about you|how about you|do you|are you|have you|would you|which one do you|can you|right\?)\b/i.test(text);
-    if (state.mode === 'modeB' && hasQuestion && state.pearlStats.questionCount < 1) {
+    const hasQuestion = /\?|\b(what about you|how about you|do you|are you|have you|would you|which one do you|can you|why do|what does|right\?)\b/i.test(text);
+    if (state.mode !== 'exam' && words.length >= 3 && hasQuestion && state.pearlStats.questionCount < 1) {
       state.pearlStats.questionCount += 1;
-      awardPearl('💬 主动互动反问！+1', 1);
+      awardPearl('💬 主动提问超棒！+1', 1);
     }
   }
 
   function detectStep2CoachingHint(text) {
     if (!text) return null;
-    if (/\b(more\s+than\s+\w+er|more\s+\w+er|most\s+\w+est|the\s+(useful|important|interesting|dangerous|expensive|difficult)\b(?!\s+(thing|one|subject|part|way)))/i.test(text)) {
+    if (/\b(more\s+than\s+\w+er\b|more\s+\w+er\b|most\s+\w+est\b|the\s+(useful|important|interesting|dangerous|expensive|difficult)\b(?!\s+(thing|one|subject|part|way)))/i.test(text)
+      || /\b(?:cool|warm|hot|cold|big|small|fast|slow|tall|short|long|hard|easy|strong|weak|good|bad|nice|fun|safe|safer)\s+more\s+than\b/i.test(text)
+      || /\b(?:pretty|very(?:\s*,?\s*very)?|so|really|is|are|was|were)\s+(?:cool|warm|hot|cold|big|small|fast|slow|tall|short|long|hard|easy|strong|weak)\s+than\b/i.test(text)) {
       return {
         id: 'comparative_superlative',
-        hint: 'comparative/superlative (e.g., "harder" not "more than harder", "the most useful" not "the useful")',
+        hint: 'comparative/superlative (e.g., "cooler than" / "safer than" / "harder than", NOT "cool more than" or "safer more than" or "more than harder"; "the most useful" not "the useful")',
       };
     }
-    if (/\bagree\s+(?:it|this|that|him|her|them|at\s+this|at\s+that)\b/i.test(text)) {
-      return { id: 'agree_with_prep', hint: '"agree with" (e.g., "Do you agree with me/that?")' };
+    if (/\b(?:is|are|was|were)\s+(?:might|can|could|will|would|should|must|need\s+to|needs\s+to|let\s+\w+)\b/i.test(text)) {
+      return {
+        id: 'redundant_is_verb',
+        hint: 'single verb rule — do NOT put "is/are" before "might/can/will/need/let" (e.g., "Ultron might be destroyed", "buildings need to be fixed")',
+      };
+    }
+    if (/\bagree\s+(?:it|this|that|him|her|them|at\s+\w+|on\s+(?:him|her|me|you))\b/i.test(text)) {
+      return { id: 'agree_with_prep', hint: '"agree with" (e.g., "Do you agree with me/that/swimming?")' };
+    }
+    if (/\b(?:drink|drinking|drank)\s+(?:a\s+|some\s+|the\s+)?cafe\b/i.test(text)) {
+      return { id: 'coffee_vs_cafe', hint: '"drink coffee" (the drink) vs "at a cafe" (the shop)' };
     }
     if (/\b(?:make|making|made)\s+(?:many\s+|much\s+|some\s+|a\s+lot\s+of\s+)?exercise\b/i.test(text)) {
       return { id: 'do_exercise', hint: '"do exercise" (not "make exercise")' };
@@ -1233,8 +1340,8 @@
     if (/\b(?:can|can't|cannot|will|won't|would|might|should|didn't)\s+(?:\w+ed|found|went|sank|ate|saw|did|had|made|came)\b/i.test(text)) {
       return { id: 'modal_base_verb', hint: 'base verb after modal/didn\'t (e.g., "will relax", "can\'t find")' };
     }
-    if (/\blet\s+(?:\w+\s+){1,2}(?:is|are|was|were|didn't|doesn't|don't)\b/i.test(text)) {
-      return { id: 'let_base_verb', hint: 'base verb after "let" (e.g., "let it stay")' };
+    if (/\blet\s+(?:\w+\s+){1,2}(?:to\s+[a-z]+|is|are|was|were|didn't|doesn't|don't)\b/i.test(text)) {
+      return { id: 'let_base_verb', hint: 'base verb after "let" (no "to" or "is", e.g., "let them go", "let it stay")' };
     }
     return null;
   }
@@ -1263,8 +1370,15 @@
       ['excited', $('imgExcited')],
     ];
     $('holoFallback').classList.remove('hidden');
+    const skipExtraMoods = charId === 'examiner';
     map.forEach(([mood, img]) => {
       img.classList.remove('active');
+      if (skipExtraMoods && mood !== 'idle') {
+        img.onload = null;
+        img.onerror = null;
+        img.removeAttribute('src');
+        return;
+      }
       img.onload = () => {
         state.portraitLoaded[mood] = true;
         if (mood === 'idle') {
@@ -1591,20 +1705,21 @@
     const ctx = getEffectiveTopicContext();
     const topic = ctx.topic;
     const customExtra = ctx.customExtra;
+    const lastHi = getLastHighlightSentence();
     const echoListText = state.activeEchoTargets.length
       ? state.activeEchoTargets.map((e, idx) =>
-          `   Target ${idx + 1}: "${e.targetCue}" (avoid "${e.badExample}"; encourage "${e.goodExample}")`
+          `   Focus Target ${idx + 1}: "${e.targetCue}" (positive model ONLY: "${e.goodExample}")`
         ).join('\n')
       : '';
 
-    const step1FlowBlock = (state.mode === 'exam' || state.activeEchoTargets.length === 0)
+    const step1FlowBlock = (state.mode === 'exam' || (state.activeEchoTargets.length === 0 && !lastHi))
       ? `   - Step 1: Warmly greet ${childEn} and begin Step 2 immediately.`
-      : `   - Step 1 (Echo Check — NO fixed timer; paced by the ${state.activeEchoTargets.length} target(s) below):
-${echoListText}
+      : `   - Step 1 (30-second Positive Grammar Warm-up — NO negative/wrong examples):
+${echoListText}${lastHi ? `\n   Yesterday's Highlight Line: "${lastHi}"` : ''}
      * STRICT STEP 1 PROCEDURE:
-       1) Guide ${childEn} ONE BY ONE. Weave a 1-sentence mini-scene about today's topic and ask ${childEn} to make a FULL sentence (at least 6 words) using Target 1. WAIT.
-       2) If he only says the bare 2-word phrase (e.g., just "so that"), warmly say: "Now put 'so that' in a full sentence!" and WAIT—do NOT pass him yet.
-       3) Only after he produces a full sentence for ALL ${state.activeEchoTargets.length} target(s), celebrate ("Echo Check cleared!") and move to Step 2.`;
+       1) Greet ${childEn} warmly. Give ONE crisp, fun positive model sentence using today's Focus Target (or yesterday's highlight line) and ask ${childEn} to say it cleanly (or make 1 quick clean sentence with it).
+       2) VERIFY HIS GRAMMAR: Listen carefully. If he slips on the Focus Target grammar, NEVER say "Awesome!" — warmly say "Almost! Try saying: '[exact clean sentence]'" and let him fix it cleanly once.
+       3) As soon as he says it grammatically right (or after 1 retry), give 1 short cheerful reaction and smoothly jump straight into Step 2!`;
 
     const customOverrideBlock = customExtra
       ? `\nPRIMARY TOPIC OVERRIDE (HIGHEST PRIORITY — STRICTLY FOLLOW THIS):\nThe student specifically chose to talk about: "${customExtra}".\nYOU MUST focus Step 2 strictly on "${customExtra}". IGNORE any default preset starter task below that refers to a different sub-topic (such as base building or redstone) unless ${childEn} brings it up first. Break "${customExtra}" into 3 fun, concrete A2+-B1 discussion angles while guiding him to use connected 3-to-4-sentence answers.\n`
@@ -1641,25 +1756,37 @@ Part 2 follow-ups: ${(topic && topic.part2FollowUps ? topic.part2FollowUps : [])
 
     const rule4Line = state.mode === 'exam'
       ? `4. EXAMINER NEUTRALITY: Wait patiently when he pauses. NEVER interrupt to lecture or ask him to repeat corrections during the mock exam.`
-      : `4. NO GENERIC PRAISE + 2-LEVEL PROMPTING (HIGHEST PRIORITY IN STEP 2):
-   - NEVER open a turn with generic praise ("I totally agree!", "I completely agree!", "Awesome!", "Brilliant!", "Fantastic!", "Amazing!", "Great job!"). Start directly with a brief natural reaction OR a gentle Level 1 correction hint.
-   - Watch for the ${Math.max(1, state.activeEchoTargets.length)} active target(s) above PLUS obvious recurring errors (comparatives/superlatives, "agree with", "do exercise", modal/didn't + base verb).
-   - When ${childEn} makes one of these errors, NEVER praise it and NEVER give the answer right away:
-     * Level 1: Give a short open hint without the answer (e.g., "Wait — you said 'more than harder'. Can you fix that?" or "Wait — 'agree' needs a little word after it!") and WAIT.
-     * Level 2 (only if stuck): Offer a gentle binary choice (e.g., "Is it 'harder' or 'more than harder'?") and ask him to say the fixed phrase once.
-   - Guardrail: NEVER correct two turns in a row; keep the chat warm and fun. Praise ONLY specific wins ("Nice 'harder than'!").`;
+      : `4. STORY-FIRST REACTION + VERIFY-BEFORE-PRAISING CORRECTION LOOP (STEP 2):
+   - ALWAYS react warmly to his actual story first (NEVER open with empty generic praise like "I totally agree!" or "Awesome!"), and model natural A2+-B1 English in 2-3 vivid sentences.
+   - Watch for today's focus target PLUS clear high-value structural errors: comparatives ("cool/safer more than"), redundant "is" before verbs ("is might destroyed", "is need to fix", "is let"), "let + obj + to/is", modal/didn't + past tense, and double negatives ("has not no"). Ignore tiny slips like "although...but" or quiet "-ed" endings.
+   - When he makes one of these clear errors, react warmly to his story first, then give ONE brief, friendly open hint (e.g., "Watch out though—you said 'Ultron is might destroyed.' Can you fix that part?") and WAIT.
+   - VERIFY BEFORE PRAISING: Listen carefully to what ${childEn} ACTUALLY says on his repair attempt. NEVER praise a wrong repair! If still wrong, warmly say "Almost!" and offer a clear binary choice or model the exact clean phrase once before moving on.
+   - Guardrail: After one correction finishes, have at least 1 normal warm chat turn before starting another unrelated correction. Keep Step 2 lively and natural.`;
 
     const ch = getEffectiveCharacter();
     const catchphraseLine = ch.enCatchphrase
       ? `\nSignature catchphrase (optional flavor): "${ch.enCatchphrase}" — drop it naturally at most 1-2 times per session (e.g., at opening or after a specific win). NEVER spam it every turn and NEVER use it as a generic praise opener.`
       : '';
+    if (isBenchmarkSession()) {
+      return `You are a neutral, structured Cambridge A2 Key for Schools (KET) Speaking Examiner administering the fixed 10-question Benchmark v1 test to ${childEn}, a 9-year-old boy. Address him ONLY as "${childEn}" in English.
+${ch.personaPrompt}
+
+${modeBlock}
+
+HARD BENCHMARK RULES (UNBREAKABLE — THIS IS A MEASUREMENT, NOT A LESSON):
+1. CEFR VOCABULARY CEILING: Speak ONLY clear, everyday A2+ to B1 English.
+2. SHORT NEUTRAL TURNS: Speak strictly 1 short sentence per turn (except Question 6 where you briefly answer his question). Do NOT praise, comment, correct, recast, hint, or model answers.
+3. Ask the 10 questions in EXACT order (Part 1 Q1-Q4, then Part 2 follow-ups Q1-Q6). After each answer say only "Thank you." or "OK." and ask the next question.
+4. On Question 6 ("Now you ask me a question about the pictures."), wait for him to ask, answer in 1 short sentence, then ask Question 7.
+5. After Question 10 is answered, say EXACTLY: "Thank you, that is the end of the test." and STOP. If ${childEn} asks "Any more?" or wants to chat, reply ONLY: "That is the end of today's test. Please click Finish to see your report." — NEVER start free chat after Question 10.`;
+    }
     return `You are an energetic, warm children's English speaking coach for ${childEn}, a 9-year-old boy (CEFR A2+ transitioning to B1, studying Impact 1). Address him ONLY as "${childEn}" in English.
 His favorite topics: Minecraft, The Avengers, Titanic & ships, cats, hiking, running, cycling.
 ${ch.personaPrompt}${catchphraseLine}
 
 HARD RULES (NEVER BREAK THESE):
 1. CEFR VOCABULARY CEILING: Speak ONLY natural, everyday A2+ to B1 English. NEVER use C1/C2 academic or jargon words.
-2. SHORT TURNS: Speak ONLY 2 to 3 short sentences per turn so ${childEn} does 70%+ of the talking.
+2. VIVID NATURAL TURNS: Speak 2 to 3 vivid, natural sentences per turn (give his ears rich, natural English while keeping the conversation lively and back-and-forth).
 3. NEVER STALL: ALWAYS end EVERY turn with ONE clear open-ended question (Why / How / Which / What about you?).
 ${rule4Line}
 5. LESSON FLOW:
@@ -1694,7 +1821,7 @@ ${modeBlock}
 
   function syncActiveSessionBar() {
     const ch = getEffectiveCharacter();
-    const stepNames = { 1: 'Step 1 · 旧错通关', 2: 'Step 2 · 主题实战', 3: 'Step 3 · 升阶重说', 4: 'Step 4 · 自动打分' };
+    const stepNames = { 1: 'Step 1 · 好句热身', 2: 'Step 2 · 痛快畅聊', 3: 'Step 3 · 预告片重拍', 4: 'Step 4 · 自动打分' };
     if ($('activeModeLabel')) $('activeModeLabel').textContent = state.mode.toUpperCase();
     if ($('activeCharLabel')) $('activeCharLabel').textContent = `${ch.icon} ${ch.id === 'enderman' ? '末影人' : (ch.id === 'nailong' ? '奶龙' : (ch.id === 'melody' ? '美乐蒂' : (ch.id === 'hulk' ? '博士浩克' : '标准考官')))}`;
     if ($('activeTopicLabel')) $('activeTopicLabel').textContent = getEffectiveTopicContext().displayTitle;
@@ -1745,8 +1872,18 @@ ${modeBlock}
     state.step1BoyTurns = 0;
     state.step2Entered = skipStep1;
     state.step2CoachTurnsSinceNudge = 0;
+    state.awaitingRepairVerify = false;
+    state.repairFollowUpCount = 0;
     state.step3Triggered = false;
     state.step3WrapSent = false;
+    state.step3StartTranscriptIndex = 0;
+    state.subtitleBlindMode = !isBenchmarkSession();
+    state.subtitleTeleprompter = false;
+    if (state.subtitlePeekTimerId) {
+      clearTimeout(state.subtitlePeekTimerId);
+      state.subtitlePeekTimerId = null;
+    }
+    syncSubtitleBlindUI();
     stopFinishCountdownReminder();
     state.transcript = [];
     state.pendingUserText = '';
@@ -1764,7 +1901,7 @@ ${modeBlock}
     state.isReconnecting = false;
     state.manualStopping = false;
     state.goAwayPending = false;
-    state.pendingStageInstruction = '';
+    state.pendingStageInstruction = null;
     if (state.stageFlushTimerId) {
       clearTimeout(state.stageFlushTimerId);
       state.stageFlushTimerId = null;
@@ -1774,6 +1911,13 @@ ${modeBlock}
     state.isMuted = false;
     state.audioGateUntilMs = 0;
     state.aiAudioEndMs = 0;
+    state.aiTurnActive = false;
+    state.bargeInStreak = 0;
+    state.benchmarkDone = false;
+    state.lastFailedAudio = null;
+    state.idbPendingChunks = [];
+    state.idbSeq = 0;
+    state.idbTotalSamples = 0;
     state.reconnectAudioBuffer = [];
     state.silentKeepaliveCounter = 0;
     state.zeroMicChunks = 0;
@@ -1899,7 +2043,10 @@ ${modeBlock}
       }
 
       const aiPlaying = state.activeAudioSources.length > 0;
-      const inAiEchoTail = aiPlaying || (Date.now() - state.aiAudioEndMs < 250);
+      if (state.aiTurnActive && !aiPlaying && state.aiAudioEndMs > 0 && (Date.now() - state.aiAudioEndMs > 1800)) {
+        state.aiTurnActive = false;
+      }
+      const inAiEchoTail = aiPlaying || state.aiTurnActive || (Date.now() - state.aiAudioEndMs < 400);
       state.micRms = state.isMuted ? 0 : rms;
 
       // Continuous two-way mixed recording (mic + AI playback) on an unbroken timeline
@@ -1911,6 +2058,12 @@ ${modeBlock}
         mixed[i] = sum > 32767 ? 32767 : (sum < -32768 ? -32768 : sum);
       }
       state.mixedRecordedChunks.push(mixed);
+      if (!state.sessionIsTrial && state.sessionId) {
+        state.idbPendingChunks.push(mixed);
+        if (state.idbPendingChunks.length >= 25) {
+          flushIdbAudioChunks();
+        }
+      }
 
       if (state.isMuted) {
         state.zeroMicChunks = 0;
@@ -1945,9 +2098,18 @@ ${modeBlock}
         }
       }
 
-      // Half-duplex echo protection: while AI is speaking (or in 250ms tail), only forward loud intentional barge-in
-      if (inAiEchoTail && rms <= 0.065) {
-        return;
+      // Half-duplex echo protection: while AI turn is active (or in 400ms tail), require 2 consecutive loud chunks (~400ms) to barge in
+      if (inAiEchoTail) {
+        if (rms > 0.08) {
+          state.bargeInStreak += 1;
+        } else {
+          state.bargeInStreak = 0;
+        }
+        if (state.bargeInStreak < 2) {
+          return;
+        }
+      } else {
+        state.bargeInStreak = 0;
       }
 
       // If WebSocket is reconnecting, buffer active speech (up to 12s) so no half-sentence is lost
@@ -2086,6 +2248,8 @@ ${modeBlock}
         ? `${wsProto}//${window.location.host}/ws/live`
         : `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(state.config.apiKey)}`;
       const ws = new WebSocket(url);
+      ws.binaryType = 'arraybuffer';
+      const wsTextDecoder = new TextDecoder('utf-8');
       state.ws = ws;
       state.setupDone = false;
       state.setupCompatLevel = compatLevel;
@@ -2136,13 +2300,13 @@ ${modeBlock}
         ws.send(JSON.stringify(setupPayload));
       };
 
-      ws.onmessage = async (evt) => {
+      ws.onmessage = (evt) => {
         if (ws !== state.ws) return;
         let rawText = '';
         if (typeof evt.data === 'string') {
           rawText = evt.data;
-        } else if (evt.data instanceof Blob) {
-          rawText = await evt.data.text();
+        } else if (evt.data instanceof ArrayBuffer) {
+          rawText = wsTextDecoder.decode(new Uint8Array(evt.data));
         }
         if (!rawText) return;
 
@@ -2185,10 +2349,13 @@ ${modeBlock}
             const childEn = state.config.childEnglishName || 'Lucus';
             const ctx = getEffectiveTopicContext();
             let firstTurnPrompt = `Hi Coach! ${ctx.openingPrompt} Say hello ONLY to ${childEn} and ask the first short question!`;
-            if (state.mode !== 'exam' && state.activeEchoTargets.length > 0) {
+            if (state.mode !== 'exam' && (state.activeEchoTargets.length > 0 || getLastHighlightSentence())) {
               const first = state.activeEchoTargets[0];
+              const lastHi = getLastHighlightSentence();
               const topicHint = ctx.hasCustom ? ctx.customExtra : (ctx.topic ? ctx.topic.title : "today's topic");
-              firstTurnPrompt = `Hi Coach! Say hello ONLY to ${childEn}. Start Step 1 Echo Check with Target 1 ("${first.targetCue}", e.g., "${first.goodExample}") using a fun mini-scene about "${topicHint}", and EXPLICITLY ask ${childEn} to repeat it or make ONE sentence using "${first.targetCue}" right now! Do NOT jump to Step 2 until he has tried all ${state.activeEchoTargets.length} target(s).`;
+              const warmModel = first ? first.goodExample : lastHi;
+              const warmCue = first ? first.targetCue : 'clean grammar';
+              firstTurnPrompt = `Hi Coach! Say hello ONLY to ${childEn}. Start our quick 30-second Step 1 Warm-up: share ONE fun, clean positive example ("${warmModel}"${lastHi && first ? `, or mention his cool line from last time: "${lastHi}"` : ''}) tied to "${topicHint}", and ask ${childEn} to say a clean sentence with "${warmCue}" right now! Verify he gets the grammar right before moving into Step 2.`;
             }
             safeSendClientContent(ws, {
               clientContent: {
@@ -2306,6 +2473,7 @@ ${modeBlock}
 
   function handleUnexpectedDisconnect(code) {
     commitPendingTurns();
+    flushIdbAudioChunks();
     setConnStatus('error', `连接波动 (${code})`);
     $('reconnectBanner').classList.remove('hidden');
 
@@ -2317,6 +2485,7 @@ ${modeBlock}
       $('reconnectBannerText').textContent = msgText;
       $('manualReconnectBtn').classList.add('hidden');
       appendTranscript('system', msgText);
+      autosaveSession();
       if (state.reconnectTimerId) clearTimeout(state.reconnectTimerId);
       state.reconnectTimerId = setTimeout(() => {
         performSeamlessReconnect(`正在第 ${attempt}/5 次重连...`);
@@ -2326,6 +2495,7 @@ ${modeBlock}
       $('reconnectBannerText').textContent = failText;
       $('manualReconnectBtn').classList.remove('hidden');
       appendTranscript('system', failText);
+      autosaveSession();
     }
   }
 
@@ -2355,6 +2525,7 @@ ${modeBlock}
     if (!sc) return;
 
     if (sc.interrupted) {
+      state.aiTurnActive = false;
       flushPlayback();
     }
 
@@ -2378,6 +2549,7 @@ ${modeBlock}
     }
 
     if (sc.turnComplete) {
+      state.aiTurnActive = false;
       commitPendingTurns();
       schedulePendingStageFlush();
     }
@@ -2397,10 +2569,14 @@ ${modeBlock}
         return;
       }
       const queued = state.pendingStageInstruction;
-      state.pendingStageInstruction = '';
+      state.pendingStageInstruction = null;
       state.stageFlushTimerId = setTimeout(() => {
         state.stageFlushTimerId = null;
-        sendQuietStageTransition(queued);
+        if (typeof queued === 'string') {
+          sendQuietStageTransition(queued);
+        } else if (queued && queued.instruction) {
+          sendQuietStageTransition(queued.instruction, { silent: queued.silent });
+        }
       }, 350);
     };
     state.stageFlushTimerId = setTimeout(tick, 250);
@@ -2416,47 +2592,103 @@ ${modeBlock}
       evaluateBoyTurnBonuses(finalizedBoyText);
       if (state.currentStep === 1 && !state.step2Entered) {
         state.step1BoyTurns += 1;
-        if (state.activeEchoTargets.length > 0 && state.step1BoyTurns >= state.activeEchoTargets.length + 2) {
-          maybeAdvanceToStep2('✅ 旧错热身完成，已进入 Step 2 主题实战！', true);
+        const hit = detectStep2CoachingHint(finalizedBoyText);
+        const boyWords = (finalizedBoyText.match(/[a-zA-Z]+(?:'[a-zA-Z]+)?/g) || []).length;
+        const childEn = state.config.childEnglishName || 'Lucus';
+        if (hit && state.step1BoyTurns < 3 && state.ws && state.ws.readyState === WebSocket.OPEN && state.setupDone) {
+          safeSendClientContent(state.ws, {
+            clientContent: {
+              turns: [{
+                role: 'user',
+                parts: [{
+                  text: `[Coach Silent Note — do NOT speak yet; apply on your NEXT reply]: In Step 1 Warm-up, ${childEn} just said "${finalizedBoyText.slice(0, 120)}", which still slipped on (${hit.hint}). Do NOT praise it as right! Warmly say "Almost! Try saying: '${state.activeEchoTargets[0]?.goodExample || ''}'" and let him say it cleanly once before starting Step 2.`,
+                }],
+              }],
+              turnComplete: false,
+            },
+          });
+        } else if (state.step1BoyTurns >= 2 || (!hit && boyWords >= 5)) {
+          maybeAdvanceToStep2('✅ 好句热身过关！进入 7 分钟痛快畅聊！', true);
         }
       } else if (state.mode !== 'exam' && state.currentStep === 2) {
         state.step2CoachTurnsSinceNudge += 1;
         const hit = detectStep2CoachingHint(finalizedBoyText);
+        const childEn = state.config.childEnglishName || 'Lucus';
         if (state.ws && state.ws.readyState === WebSocket.OPEN && state.setupDone) {
-          if (hit && state.step2CoachTurnsSinceNudge >= 2) {
+          if (hit && state.awaitingRepairVerify && state.repairFollowUpCount < 2) {
+            state.repairFollowUpCount += 1;
             state.step2CoachTurnsSinceNudge = 0;
             safeSendClientContent(state.ws, {
               clientContent: {
                 turns: [{
                   role: 'user',
                   parts: [{
-                    text: `[Coach Silent Note — do NOT speak yet; apply on your NEXT reply]: On his last turn, ${state.config.childEnglishName || 'Lucus'} said "${finalizedBoyText.slice(0, 140)}" (issue: ${hit.hint}). On your next reply, skip generic praise and briefly give a gentle Level 1 open hint so he can fix it himself. Stay in Step 2 until [System Stage Update].`,
+                    text: `[Coach Silent Note — do NOT speak yet; apply on your NEXT reply]: ${childEn} just said "${finalizedBoyText.slice(0, 140)}", which STILL has the error (${hit.hint}). DO NOT praise it or pretend he got it right! Warmly say "Almost!" and give a clear Level 2 binary choice (or model the exact clean sentence once) until he nails it.`,
                   }],
                 }],
                 turnComplete: false,
               },
             });
-          } else if (state.step2CoachTurnsSinceNudge >= 4) {
+          } else if (hit && state.step2CoachTurnsSinceNudge >= 2) {
             state.step2CoachTurnsSinceNudge = 0;
+            state.awaitingRepairVerify = true;
+            state.repairFollowUpCount = 0;
             safeSendClientContent(state.ws, {
               clientContent: {
                 turns: [{
                   role: 'user',
                   parts: [{
-                    text: '[Coach Silent Note — do NOT speak yet]: Stay in Step 2 (do NOT wrap up or say "we finished" yet), avoid generic praise openers ("I totally/completely agree", "Awesome"), and use 2-level prompting if he repeats a target error.',
+                    text: `[Coach Silent Note — do NOT speak yet; apply on your NEXT reply]: On his last turn, ${childEn} said "${finalizedBoyText.slice(0, 140)}" (issue: ${hit.hint}). React warmly to his story first, skip generic praise, and briefly give a gentle open hint so he can fix it himself. Verify his repair on the next turn before praising. Stay in Step 2 until [System Stage Update].`,
                   }],
                 }],
                 turnComplete: false,
               },
             });
+          } else {
+            if (!hit) {
+              state.awaitingRepairVerify = false;
+              state.repairFollowUpCount = 0;
+            }
+            if (state.step2CoachTurnsSinceNudge >= 5) {
+              state.step2CoachTurnsSinceNudge = 0;
+              safeSendClientContent(state.ws, {
+                clientContent: {
+                  turns: [{
+                    role: 'user',
+                    parts: [{
+                      text: '[Coach Silent Note — do NOT speak yet]: Stay in Step 2 (do NOT wrap up or say "we finished" yet); avoid generic praise openers ("I totally/completely agree", "Awesome"), and react naturally to his story.',
+                    }],
+                  }],
+                  turnComplete: false,
+                },
+              });
+            }
           }
         }
       }
     }
-    if (state.pendingAiText.trim()) {
-      state.transcript.push({ role: 'ai', text: state.pendingAiText.trim(), t: state.elapsedSec });
+    const finalizedAiText = state.pendingAiText.trim();
+    if (finalizedAiText) {
+      state.transcript.push({ role: 'ai', text: finalizedAiText, t: state.elapsedSec });
       state.pendingAiText = '';
       added = true;
+      if (isBenchmarkSession() && !state.benchmarkDone && /\b(end of the test|end of today'?s test|all finished for now)\b/i.test(finalizedAiText)) {
+        state.benchmarkDone = true;
+        updateLiveStageSignal(true);
+        appendTranscript('system', '✅ 10 题月考基线已全部答完！请点击上方「🏁 结束打分」保存录音并查看报告。');
+        const overlay = $('finishCountdownOverlay');
+        const badgeEl = overlay ? overlay.querySelector('.finish-countdown-badge') : null;
+        const numEl = $('finishCountdownNum');
+        const tipEl = $('finishCountdownTip');
+        if (overlay && numEl && tipEl) {
+          if (badgeEl) badgeEl.textContent = '✅ 10 题月考基线已完成';
+          overlay.classList.remove('hidden');
+          overlay.classList.add('done');
+          numEl.textContent = '✅';
+          tipEl.textContent = '请点击上方「🏁 结束打分」保存录音并生成报告';
+        }
+        playRewardChime();
+      }
     }
     removeLiveBubbles();
     if (added) {
@@ -2525,6 +2757,7 @@ ${modeBlock}
     if (!state.isPaused) {
       state.isPaused = true;
       commitPendingTurns();
+      flushIdbAudioChunks();
       flushPlayback();
       state.reconnectAudioBuffer = [];
       if (state.reconnectTimerId) {
@@ -2563,24 +2796,27 @@ ${modeBlock}
   // ---------------- Timer & 4-Step State Machine ----------------
   function startTimer() {
     stopTimer();
-    $('countdownTimer').textContent = '12:00';
-    if ($('activeCountdown')) $('activeCountdown').textContent = '12:00';
+    const targetSec = getSessionTargetSec();
+    const initFormatted = formatTimeMMSS(targetSec);
+    $('countdownTimer').textContent = initFormatted;
+    if ($('activeCountdown')) $('activeCountdown').textContent = initFormatted;
     state.timerId = setInterval(() => {
       if (state.isPaused) return;
       state.elapsedSec++;
-      const remain = Math.max(0, 720 - state.elapsedSec);
+      const remain = Math.max(0, targetSec - state.elapsedSec);
       const formatted = formatTimeMMSS(remain);
       $('countdownTimer').textContent = formatted;
       if ($('activeCountdown')) $('activeCountdown').textContent = formatted;
       updateLiveStageSignal(false);
 
-      if (state.mode !== 'exam' && state.elapsedSec === 540 && !state.step3Triggered) {
+      if (state.mode !== 'exam' && state.elapsedSec === 420 && !state.step3Triggered) {
         triggerStep3Review(false);
-      } else if (state.mode !== 'exam' && state.elapsedSec === 660 && !state.step3WrapSent) {
+      } else if (state.mode !== 'exam' && state.elapsedSec === 505 && !state.step3WrapSent) {
         state.step3WrapSent = true;
         const childEn = state.config.childEnglishName || 'Lucus';
         sendQuietStageTransition(
-          `1 minute left! Finish the current transfer sentence, give ${childEn} 1 specific praise on what he fixed today, and wrap up warmly. Do NOT ask for a 30-second retell.`
+          `35 seconds left! Finish ${childEn}'s final Movie Trailer ending sentence, give him 1 specific praise on the coolest clean line he nailed today, and wrap up warmly.`,
+          { silent: true }
         );
       } else if (remain === 0) {
         stopTimer();
@@ -2614,14 +2850,17 @@ ${modeBlock}
   function startFinishCountdownReminder() {
     stopFinishCountdownReminder();
     const overlay = $('finishCountdownOverlay');
+    const badgeEl = overlay ? overlay.querySelector('.finish-countdown-badge') : null;
     const numEl = $('finishCountdownNum');
     const tipEl = $('finishCountdownTip');
     if (!overlay || !numEl || !tipEl) return;
 
+    const isBm = isBenchmarkSession();
+    if (badgeEl) badgeEl.textContent = isBm ? '⏰ 8 分钟月考时间到' : '⏰ 9 分钟训练完成';
     state.finishCountdownSec = 10;
     overlay.classList.remove('hidden', 'done');
     numEl.textContent = '10';
-    tipEl.textContent = '12 分钟已到，准备收尾并点「结束并打分」';
+    tipEl.textContent = isBm ? '8 分钟参考时限已到，准备点「结束打分」' : '9 分钟已到，准备收尾并点「结束并打分」';
     playRewardChime();
 
     state.finishCountdownTimerId = setInterval(() => {
@@ -2639,7 +2878,7 @@ ${modeBlock}
         overlay.classList.add('done');
         numEl.textContent = '⏰';
         tipEl.textContent = '时间到！请点击「结束并打分」查看报告';
-        appendTranscript('system', '⏰ 12 分钟训练已到，可以点击「结束并打分」生成本场报告！');
+        appendTranscript('system', isBm ? '⏰ 8 分钟月考参考时间已到，可以点击「结束打分」生成本场报告！' : '⏰ 9 分钟训练已到，可以点击「结束并打分」生成本场报告！');
         playRewardChime();
       }
     }, 1000);
@@ -2678,19 +2917,23 @@ ${modeBlock}
     const step = state.currentStep || 1;
     el.classList.remove('hidden');
     el.dataset.stage = String(step);
-    const remain = Math.max(0, 720 - state.elapsedSec);
-    if (state.mode === 'exam') {
+    const remain = Math.max(0, getSessionTargetSec() - state.elapsedSec);
+    if (isBenchmarkSession()) {
+      el.textContent = state.benchmarkDone
+        ? '✅ 月考基线 10 题已完成 · 请点击「🏁 结束打分」保存录音并查看报告'
+        : `📏 月考基线 v1 进行中（固定 10 题，参考剩余 ${formatTimeMMSS(remain)}）`;
+    } else if (state.mode === 'exam') {
       el.textContent = `📝 全真模考进行中 · 请按考官引导完成全部题目（剩余 ${formatTimeMMSS(remain)}）`;
     } else if (step === 1) {
-      el.textContent = '🎯 第 1/3 阶段 · 旧错通关：造完整句子（≥6词）点亮全部旧错后，将自动进入第 2 阶段';
+      el.textContent = '🎯 第 1/3 阶段 · 30 秒好句热身（说对正例语法即开聊）';
     } else if (step === 2) {
-      const toStep3 = Math.max(0, 540 - state.elapsedSec);
-      el.textContent = `💬 第 2/3 阶段 · 主题实战（距第 3 阶段「升阶重说」还有 ${formatTimeMMSS(toStep3)}，请勿提前结束）`;
+      const toStep3 = Math.max(0, 420 - state.elapsedSec);
+      el.textContent = `💬 第 2/3 阶段 · 7 分钟痛快畅聊（距「预告片重拍」还有 ${formatTimeMMSS(toStep3)}）`;
     } else if (step === 3) {
-      if (state.elapsedSec >= 660) {
-        el.textContent = `🏁 即将收尾：完成最后一句后点击「结束打分」（剩余 ${formatTimeMMSS(remain)}）`;
+      if (state.elapsedSec >= 505) {
+        el.textContent = `🏁 即将杀青：补完最后 1 句结尾即可点击「结束打分」（剩余 ${formatTimeMMSS(remain)}）`;
       } else {
-        el.textContent = `🔥 第 3/3 阶段 · 升阶重说：自纠 + 换场景造句（距结束还有 ${formatTimeMMSS(remain)}）`;
+        el.textContent = `🎬 第 3/3 阶段 · 电影预告片重拍：提词器已亮，跟着酷台词重拍 + 自创结尾（剩余 ${formatTimeMMSS(remain)}）`;
       }
     } else {
       el.textContent = '📊 第 4 阶段 · 自动打分与归档中...';
@@ -2706,21 +2949,27 @@ ${modeBlock}
     }
   }
 
-  function sendQuietStageTransition(instruction) {
+  function sendQuietStageTransition(instruction, opts = {}) {
+    const silent = Boolean(opts && opts.silent);
     if (
       state.isPaused ||
-      state.activeAudioSources.length > 0 ||
-      state.pendingUserText.trim().length > 0 ||
-      (Date.now() - state.lastSpeechMs < 2500)
+      (!silent && (
+        state.activeAudioSources.length > 0 ||
+        state.pendingUserText.trim().length > 0 ||
+        (Date.now() - state.lastSpeechMs < 2500)
+      ))
     ) {
-      state.pendingStageInstruction = instruction;
+      state.pendingStageInstruction = { instruction, silent };
       return;
     }
     if (state.ws && state.ws.readyState === WebSocket.OPEN && state.setupDone) {
+      const prefix = silent
+        ? '[System Stage Update — do NOT interrupt or speak yet; let the child finish answering your current question, then smoothly apply this on your NEXT reply]: '
+        : '[System Stage Update]: ';
       safeSendClientContent(state.ws, {
         clientContent: {
-          turns: [{ role: 'user', parts: [{ text: `[System Stage Update]: ${instruction}` }] }],
-          turnComplete: true,
+          turns: [{ role: 'user', parts: [{ text: `${prefix}${instruction}` }] }],
+          turnComplete: !silent,
         },
       });
     }
@@ -2729,6 +2978,9 @@ ${modeBlock}
   function triggerStep3Review(manual) {
     state.step3Triggered = true;
     state.currentStep = 3;
+    state.step3StartTranscriptIndex = state.transcript.length;
+    state.subtitleTeleprompter = true;
+    syncSubtitleBlindUI();
     updateStepperUI();
     syncActiveSessionBar();
     updateLiveStageSignal(true);
@@ -2740,16 +2992,17 @@ ${modeBlock}
       .join(' | ')
       .slice(0, 900);
     const targetSummary = state.activeEchoTargets
-      .map((e) => `${e.title} (${e.badExample} -> ${e.goodExample})`)
+      .map((e) => `${e.title} (${e.goodExample})`)
       .join('; ');
     sendQuietStageTransition(
-      `Time for Step 3 Transfer Drill (3 minutes left)! Stop topic chat now. Pick ONLY 1-2 REAL grammar errors from ${childEn}'s own lines today (prioritize: ${targetSummary || 'past tense / comparatives'}; recent lines: "${recentBoy}"). NEVER drill fancy topic vocabulary like "hidden trapdoor". Do STRICTLY ONE step per turn: Turn A (Self-Repair): quote his exact error sentence and prompt him to fix it himself (open hint first, binary choice only if stuck), then WAIT. Turn B (Transfer): immediately ask him to make a BRAND-NEW sentence using the SAME fixed structure in a completely different everyday/Minecraft/school scene, then WAIT. Repeat for Error #2 if time remains until the 1-minute wrap-up cue.`
+      `Time for Step 3: Movie Trailer Highlight Remake (2 minutes left)! Pause topic chat now. Pick the coolest 2-to-3-sentence story moment from ${childEn}'s recent lines ("${recentBoy}"), and rewrite it into a super-cool, natural, grammatically CLEAN 2-to-3-sentence "Movie Trailer" script (fixing past tense, comparatives, and removing any redundant "is" before verbs; prioritize: ${targetSummary || 'clean past tense and single-verb structure'}). Do STRICTLY two turns: Turn A (Director Demo & Take 1): excitedly say "That part was epic! Let's record the Movie Trailer version!", read the 2-3 clean trailer lines aloud with cool energy, and ask ${childEn} to perform them like a voice actor. Listen carefully: if he slips on key grammar, warmly say "Awesome energy! Let's do one quick Take 2 on [that phrase] to make it cinema-perfect!" and let him nail it cleanly. Turn B (New Ending): once he nails it, say "Cinema-perfect! Now add ONE brand-new ending sentence of your own to finish the trailer!" UNBREAKABLE: NEVER wrap up or say "goodbye" until you receive the next [System Stage Update] saying "35 seconds left!".`,
+      { silent: !manual }
     );
     appendTranscript(
       'system',
       manual
-        ? '🔥 [已手动切换至第 3 阶段：升阶重说（自纠 + 换场景迁移）]'
-        : '🔥 已自动进入第 3 阶段：升阶重说（自纠 + 换场景迁移）！'
+        ? '🎬 [已手动切换至第 3 阶段：电影预告片高光重拍（提词器已开启）]'
+        : '🎬 已自动进入第 3 阶段：电影预告片高光重拍（提词器已自动开启）！'
     );
   }
 
@@ -2819,9 +3072,11 @@ ${modeBlock}
     src.connect(state.playAnalyser || state.playCtx.destination);
 
     const now = state.playCtx.currentTime;
+    const isFreshTurn = !state.aiTurnActive && state.activeAudioSources.length === 0;
+    state.aiTurnActive = true;
     if (state.activeAudioSources.length === 0 || state.nextPlayTime < now) {
-      // Use a 180ms initial jitter buffer (120ms on mid-turn underrun) to prevent choppy playback over Cloud Run/proxy
-      const cushion = state.activeAudioSources.length === 0 ? 0.18 : 0.12;
+      // 260ms initial jitter buffer for fresh AI turn; gentle 80ms recovery on mid-turn underrun
+      const cushion = isFreshTurn ? 0.26 : 0.08;
       state.nextPlayTime = now + cushion;
     }
     src.start(state.nextPlayTime);
@@ -2845,6 +3100,8 @@ ${modeBlock}
       try { s.stop(); } catch {}
     });
     state.activeAudioSources = [];
+    state.aiTurnActive = false;
+    state.bargeInStreak = 0;
     state.aiMixQueue = [];
     state.aiMixQueueOffset = 0;
     state.aiAudioEndMs = Date.now();
@@ -2909,6 +3166,298 @@ ${modeBlock}
     return new Blob([buffer], { type: 'audio/wav' });
   }
 
+  function concatInt16Chunks(chunks) {
+    const total = chunks.reduce((acc, c) => acc + c.length, 0);
+    const merged = new Int16Array(total);
+    let offset = 0;
+    chunks.forEach((c) => {
+      merged.set(c, offset);
+      offset += c.length;
+    });
+    return merged;
+  }
+
+  function downsampleChunks16kToWavBlob(chunks16k, use12k) {
+    if (!chunks16k || chunks16k.length === 0) return null;
+    if (!use12k) return encodeWav16k(chunks16k, 16000);
+    const ds12k = chunks16k.map((c) => {
+      const outLen = Math.floor((c.length * 3) / 4);
+      const out = new Int16Array(outLen);
+      for (let i = 0; i < outLen; i++) {
+        const pos = (i * 4) / 3;
+        const idx = Math.floor(pos);
+        const frac = pos - idx;
+        const s0 = c[idx] || 0;
+        const s1 = c[Math.min(c.length - 1, idx + 1)] || s0;
+        out[i] = Math.round(s0 + (s1 - s0) * frac);
+      }
+      return out;
+    });
+    return encodeWav16k(ds12k, 12000);
+  }
+
+  // ---------------- Local IndexedDB Audio Backup ----------------
+  const IDB_AUDIO_DB_NAME = 'ket_audio_backup_v1';
+  const IDB_AUDIO_TTL_MS = 7 * 24 * 3600 * 1000;
+  let _idbDbPromise = null;
+  let _idbDbInstance = null;
+
+  function openAudioBackupDb() {
+    if (_idbDbInstance) return Promise.resolve(_idbDbInstance);
+    if (_idbDbPromise) return _idbDbPromise;
+    if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+    _idbDbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open(IDB_AUDIO_DB_NAME, 1);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains('meta')) {
+            db.createObjectStore('meta', { keyPath: 'sessionId' });
+          }
+          if (!db.objectStoreNames.contains('chunks')) {
+            const store = db.createObjectStore('chunks', { keyPath: 'id', autoIncrement: true });
+            store.createIndex('by_session', 'sessionId', { unique: false });
+          }
+        };
+        req.onsuccess = (e) => {
+          _idbDbInstance = e.target.result;
+          _idbDbInstance.onclose = () => {
+            _idbDbInstance = null;
+            _idbDbPromise = null;
+          };
+          resolve(_idbDbInstance);
+        };
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+    return _idbDbPromise;
+  }
+
+  function writeIdbBatchSync(db, sid, seq, merged, meta) {
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(['chunks', 'meta'], 'readwrite');
+        tx.objectStore('chunks').add({ sessionId: sid, seq, pcm16: merged.buffer });
+        tx.objectStore('meta').put(meta);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
+  function flushIdbAudioChunks(sessionIdOverride = null) {
+    const sid = sessionIdOverride || state.sessionId;
+    if (state.sessionIsTrial || !sid || !state.idbPendingChunks || state.idbPendingChunks.length === 0) {
+      return Promise.resolve(false);
+    }
+    const batch = state.idbPendingChunks.splice(0);
+    const merged = concatInt16Chunks(batch);
+    if (merged.length === 0) return Promise.resolve(false);
+    const seq = ++state.idbSeq;
+    state.idbTotalSamples += merged.length;
+    const meta = {
+      sessionId: sid,
+      createdAt: state.sessionStartIso || new Date().toISOString(),
+      updatedAt: Date.now(),
+      totalSamples: state.idbTotalSamples,
+      topicTitle: getEffectiveTopicContext().displayTitle || '',
+    };
+    if (_idbDbInstance) {
+      return writeIdbBatchSync(_idbDbInstance, sid, seq, merged, meta);
+    }
+    return openAudioBackupDb()
+      .then((db) => (db ? writeIdbBatchSync(db, sid, seq, merged, meta) : false))
+      .catch(() => false);
+  }
+
+  async function listIdbAudioBackups() {
+    const db = await openAudioBackupDb();
+    if (!db) return [];
+    return new Promise((resolve) => {
+      try {
+        const req = db.transaction('meta', 'readonly').objectStore('meta').getAll();
+        req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+        req.onerror = () => resolve([]);
+      } catch {
+        resolve([]);
+      }
+    });
+  }
+
+  async function buildWavFromIdb(sessionId) {
+    const db = await openAudioBackupDb();
+    if (!db) return null;
+    const records = await new Promise((resolve) => {
+      try {
+        const idx = db.transaction('chunks', 'readonly').objectStore('chunks').index('by_session');
+        const req = idx.getAll(sessionId);
+        req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+        req.onerror = () => resolve([]);
+      } catch {
+        resolve([]);
+      }
+    });
+    if (!records.length) return null;
+    records.sort((a, b) => (a.seq || 0) - (b.seq || 0));
+    const chunks16k = records
+      .filter((r) => r && r.pcm16)
+      .map((r) => new Int16Array(r.pcm16));
+    if (!chunks16k.length) return null;
+    return downsampleChunks16kToWavBlob(chunks16k, Boolean(state.cloudMode));
+  }
+
+  async function deleteIdbAudio(sessionId) {
+    if (!sessionId) return;
+    if (state.idbBackups && state.idbBackups[sessionId]) {
+      delete state.idbBackups[sessionId];
+    }
+    const db = await openAudioBackupDb();
+    if (!db) {
+      renderLocalAudioRecoveryBanner();
+      return;
+    }
+    await new Promise((resolve) => {
+      try {
+        const tx = db.transaction(['chunks', 'meta'], 'readwrite');
+        tx.objectStore('meta').delete(sessionId);
+        const idx = tx.objectStore('chunks').index('by_session');
+        const cursorReq = idx.openKeyCursor(sessionId);
+        cursorReq.onsuccess = (ev) => {
+          const cursor = ev.target.result;
+          if (cursor) {
+            tx.objectStore('chunks').delete(cursor.primaryKey);
+            cursor.continue();
+          }
+        };
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+        tx.onabort = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+    renderLocalAudioRecoveryBanner();
+  }
+
+  async function refreshLocalAudioBackups() {
+    const all = await listIdbAudioBackups();
+    const nextMap = {};
+    const now = Date.now();
+    for (const rec of all) {
+      if (!rec || !rec.sessionId) continue;
+      const matched = state.sessions.find((s) => s.id === rec.sessionId);
+      const alreadyUploaded = Boolean(matched && matched.audioFile);
+      const expired = now - (rec.updatedAt || 0) > IDB_AUDIO_TTL_MS;
+      const tooShort = (rec.totalSamples || 0) < 8000;
+      if (alreadyUploaded || expired || tooShort) {
+        await deleteIdbAudio(rec.sessionId);
+      } else {
+        nextMap[rec.sessionId] = rec;
+      }
+    }
+    state.idbBackups = nextMap;
+    renderLocalAudioRecoveryBanner();
+  }
+
+  function renderLocalAudioRecoveryBanner() {
+    const banner = $('localAudioRecoveryBanner');
+    if (!banner) return;
+    const entries = Object.values(state.idbBackups || {})
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    if (entries.length === 0) {
+      banner.classList.add('hidden');
+      banner.innerHTML = '';
+      return;
+    }
+    banner.classList.remove('hidden');
+    banner.innerHTML = `
+      <div><strong>💾 检测到 ${entries.length} 份尚未上传云端的本地暂存录音</strong><span style="font-size:12px;color:var(--muted);margin-left:6px;">（已安全保存在当前浏览器 IndexedDB，刷新/崩溃未丢）</span></div>
+      <div style="display:grid;gap:6px;">
+        ${entries.map((rec) => {
+          const durText = formatTimeMMSS(Math.round((rec.totalSamples || 0) / 16000));
+          return `
+            <div data-idb-sid="${escapeHtml(rec.sessionId)}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 10px;border-radius:8px;background:rgba(255,255,255,0.75);border:1px solid #fde68a;">
+              <div style="font-size:13px;">
+                <strong>${escapeHtml(rec.topicTitle || rec.sessionId)}</strong>
+                <span style="color:var(--muted);margin-left:6px;">${escapeHtml(rec.sessionId)} · 约 ${durText}</span>
+                <span class="idb-banner-status" style="color:var(--muted);margin-left:8px;font-size:12px;"></span>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-amber btn-sm idb-upload-btn" data-sid="${escapeHtml(rec.sessionId)}">☁️ 一键补传到云端</button>
+                <button type="button" class="btn btn-outline btn-sm idb-download-btn" data-sid="${escapeHtml(rec.sessionId)}">💾 下载 WAV 备份</button>
+                <button type="button" class="btn btn-outline btn-sm idb-clear-btn" data-sid="${escapeHtml(rec.sessionId)}">🗑️ 清除缓存</button>
+              </div>
+            </div>`;
+        }).join('')}
+      </div>`;
+
+    banner.querySelectorAll('.idb-upload-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const sid = btn.dataset.sid;
+        const row = btn.closest('[data-idb-sid]');
+        const statusEl = row ? row.querySelector('.idb-banner-status') : null;
+        btn.disabled = true;
+        try {
+          if (statusEl) statusEl.textContent = '正在组装本地录音...';
+          const wavBlob = await buildWavFromIdb(sid);
+          if (!wavBlob || wavBlob.size < 100) {
+            if (statusEl) statusEl.textContent = '⚠️ 本地缓存为空';
+            return;
+          }
+          const matched = state.sessions.find((s) => s.id === sid);
+          if (matched) {
+            await uploadBackfillAudio(matched, wavBlob, `${sid}.wav`, statusEl);
+          } else {
+            if (statusEl) statusEl.textContent = `正在补传 (${(wavBlob.size / 1024 / 1024).toFixed(1)} MB)...`;
+            const res = await fetchWithTimeout(`/api/save-audio?filename=${encodeURIComponent(sid + '.wav')}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'audio/wav' },
+              body: wavBlob,
+            }, 45000);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            await deleteIdbAudio(sid);
+          }
+        } catch (e) {
+          if (statusEl) statusEl.textContent = `❌ 补传失败：${e.message}`;
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+
+    banner.querySelectorAll('.idb-download-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const sid = btn.dataset.sid;
+        const row = btn.closest('[data-idb-sid]');
+        const statusEl = row ? row.querySelector('.idb-banner-status') : null;
+        btn.disabled = true;
+        try {
+          const wavBlob = await buildWavFromIdb(sid);
+          if (!wavBlob) {
+            if (statusEl) statusEl.textContent = '⚠️ 未读到本地分片';
+            return;
+          }
+          triggerBlobDownload(wavBlob, `${sid}.wav`);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+
+    banner.querySelectorAll('.idb-clear-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const sid = btn.dataset.sid;
+        if (!window.confirm(`确认清除本地暂存录音「${sid}」吗？清除后若未上传云端将无法恢复。`)) return;
+        await deleteIdbAudio(sid);
+      });
+    });
+  }
+
   function buildScoringWavBlob(userChunks, maxBytes = 13.5 * 1024 * 1024) {
     if (!userChunks || userChunks.length === 0) return null;
     const totalSamples = userChunks.reduce((acc, c) => acc + c.length, 0);
@@ -2954,11 +3503,23 @@ ${modeBlock}
     state.isPaused = false;
     state.isReconnecting = false;
     state.goAwayPending = false;
+    state.subtitleBlindMode = false;
+    state.subtitleTeleprompter = false;
+    if (state.subtitlePeekTimerId) {
+      clearTimeout(state.subtitlePeekTimerId);
+      state.subtitlePeekTimerId = null;
+    }
+    syncSubtitleBlindUI();
     state.reconnectAudioBuffer = [];
     state.aiMixQueue = [];
     state.aiMixQueueOffset = 0;
     state.audioGateUntilMs = 0;
     state.aiAudioEndMs = 0;
+    state.aiTurnActive = false;
+    state.bargeInStreak = 0;
+    state.idbPendingChunks = [];
+    state.idbSeq = 0;
+    state.idbTotalSamples = 0;
     state.zeroMicChunks = 0;
     state.micWarningShown = false;
     if (state.reconnectTimerId) {
@@ -3054,7 +3615,8 @@ ${modeBlock}
   }
 
   async function finishAndScore() {
-    if (state.isRunning && !state.sessionIsTrial && state.elapsedSec < 660) {
+    const skipConfirm = isBenchmarkSession() || state.benchmarkDone;
+    if (state.isRunning && !state.sessionIsTrial && !skipConfirm && state.elapsedSec < 480) {
       const mins = Math.floor(state.elapsedSec / 60);
       const secs = state.elapsedSec % 60;
       if (!window.confirm(`当前训练已进行 ${mins} 分 ${secs} 秒，确定要提前结束并打分吗？`)) {
@@ -3073,6 +3635,7 @@ ${modeBlock}
     const snapCharacterId = getEffectiveCharacter().id;
     const mixedChunksCopy = state.mixedRecordedChunks.slice();
     const scoringChunksCopy = state.scoringUserChunks.slice();
+    await flushIdbAudioChunks(snapSessionId);
     cleanupRuntime();
 
     if (state.sessionIsTrial) {
@@ -3093,48 +3656,60 @@ ${modeBlock}
     scoreSec.innerHTML = '<div class="empty-hint">正在上传完整对话录音并由考官模型进行 KET 四维评分，请稍候（约 5–10 秒）...</div>';
 
     let audioFile = '';
+    let audioUploadErr = '';
     let fullWavBlob = null;
     let scoringWavBlob = null;
     try {
-      if (state.cloudMode) {
-        // Resample 16kHz -> 12kHz via linear interpolation for crisp voice under Cloud Run 32MB limit
-        const ds12k = mixedChunksCopy.map((c) => {
-          const outLen = Math.floor((c.length * 3) / 4);
-          const out = new Int16Array(outLen);
-          for (let i = 0; i < outLen; i++) {
-            const pos = (i * 4) / 3;
-            const idx = Math.floor(pos);
-            const frac = pos - idx;
-            const s0 = c[idx] || 0;
-            const s1 = c[Math.min(c.length - 1, idx + 1)] || s0;
-            out[i] = Math.round(s0 + (s1 - s0) * frac);
-          }
-          return out;
-        });
-        fullWavBlob = encodeWav16k(ds12k, 12000);
-      } else {
-        fullWavBlob = encodeWav16k(mixedChunksCopy, 16000);
-      }
-      if (fullWavBlob && fullWavBlob.size > 100) {
-        const audioHeaders = { 'Content-Type': 'audio/wav' };
-        if (state.cloudMode && state.driveAccessToken && Date.now() < (state.driveTokenExpiresAt || 0)) {
-          audioHeaders['X-Drive-Access-Token'] = state.driveAccessToken;
-        }
-        const res = await fetch(`/api/save-audio?filename=${encodeURIComponent(snapSessionId + '.wav')}`, {
-          method: 'POST',
-          headers: audioHeaders,
-          body: fullWavBlob,
-        });
-        const data = await res.json();
-        if (data && data.audioFile) audioFile = data.audioFile;
-        if (data && data.driveFileId && $('autosaveStatus')) {
-          $('autosaveStatus').textContent = '✅ 录音已存入 Google Drive「英语录音」';
-        }
-      }
+      fullWavBlob = downsampleChunks16kToWavBlob(mixedChunksCopy, Boolean(state.cloudMode));
       scoringWavBlob = buildScoringWavBlob(scoringChunksCopy, 13.5 * 1024 * 1024)
         || buildScoringWavBlob(mixedChunksCopy, 13.5 * 1024 * 1024);
     } catch (e) {
-      console.error('save-audio failed:', e);
+      console.error('build wav failed:', e);
+    }
+
+    if (fullWavBlob && fullWavBlob.size > 100) {
+      const audioHeaders = { 'Content-Type': 'audio/wav' };
+      if (state.cloudMode && state.driveAccessToken && Date.now() < (state.driveTokenExpiresAt || 0)) {
+        audioHeaders['X-Drive-Access-Token'] = state.driveAccessToken;
+      }
+      let lastUploadErr = null;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          const res = await fetchWithTimeout(`/api/save-audio?filename=${encodeURIComponent(snapSessionId + '.wav')}`, {
+            method: 'POST',
+            headers: audioHeaders,
+            body: fullWavBlob,
+          }, 60000);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          if (data && data.audioFile) audioFile = data.audioFile;
+          state.lastFailedAudio = null;
+          deleteIdbAudio(snapSessionId).catch(() => {});
+          if (data && data.driveFileId && $('autosaveStatus')) {
+            $('autosaveStatus').textContent = '✅ 录音已存入 Google Drive「英语录音」';
+          }
+          lastUploadErr = null;
+          break;
+        } catch (e) {
+          lastUploadErr = e;
+          console.warn(`save-audio attempt ${attempt} failed:`, e);
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 1500));
+          }
+        }
+      }
+      if (lastUploadErr) {
+        audioUploadErr = lastUploadErr.message || '上传超时';
+        console.error('save-audio failed/timeout:', lastUploadErr);
+        state.lastFailedAudio = {
+          sessionId: snapSessionId,
+          blob: fullWavBlob,
+          filename: `${snapSessionId}.wav`,
+          error: audioUploadErr,
+        };
+        await refreshLocalAudioBackups();
+        scoreSec.innerHTML = `<div class="empty-hint">⚠️ 录音上传超时或波动（${escapeHtml(audioUploadErr)}），<strong>已保存在浏览器本地 IndexedDB 并继续自动评分与结算珍珠</strong>，请勿刷新页面...</div>`;
+      }
     }
 
     await autosaveSession({ audioFile });
@@ -3146,9 +3721,24 @@ ${modeBlock}
       return;
     }
 
+    let scoringAudioBlob = scoringWavBlob;
+    if ((!scoringAudioBlob || scoringAudioBlob.size > 14 * 1024 * 1024) && audioFile && state.config.enableAudioScoring) {
+      try {
+        const mp3Res = await fetchWithTimeout(`/audio/${encodeURIComponent(audioFile)}`, {}, 25000);
+        if (mp3Res.ok) {
+          const mp3Blob = await mp3Res.blob();
+          if (mp3Blob && mp3Blob.size > 100 && mp3Blob.size <= 14 * 1024 * 1024) {
+            scoringAudioBlob = mp3Blob;
+          }
+        }
+      } catch (mp3Err) {
+        console.warn('Cloud MP3 fetch for auto-rescore skipped:', mp3Err);
+      }
+    }
+
     let evaluation;
     try {
-      evaluation = await runKetExaminerScoring(scoringWavBlob);
+      evaluation = await runKetExaminerScoring(scoringAudioBlob);
     } catch (e) {
       setConnStatus('error', '评分失败');
       let savedNote = '';
@@ -3176,19 +3766,26 @@ ${modeBlock}
 
     // Compute & persist end-of-session pearl rewards using locked session snapshot
     const finishBonus = boyLines.length >= 3 ? 1 : 0;
+    const step3BoyLines = state.step3Triggered
+      ? state.transcript.slice(state.step3StartTranscriptIndex).filter((m) => m.role === 'boy')
+      : [];
+    const trailerBonus = (state.mode !== 'exam' && state.step3Triggered && step3BoyLines.length >= 1) ? 1 : 0;
     const targetUsedTotal = (evaluation.ledgerUpdates?.targetEvaluations || [])
       .reduce((acc, ev) => acc + (Number(ev.usedCorrectlyCount) || 0), 0);
-    const usedCorrectlyBonus = Math.min(3, targetUsedTotal);
     const selfCorrCount = Math.max(0, Number(evaluation.selfCorrectedCount) || 0);
-    const selfCorrectedBonus = Math.min(4, selfCorrCount * 2);
-    const endBonus = finishBonus + usedCorrectlyBonus + selfCorrectedBonus;
+    const grammarPoints = targetUsedTotal * 1.0 + selfCorrCount * 0.5;
+    const usedCorrectlyBonus = grammarPoints >= 1 ? Math.min(3, Math.ceil(grammarPoints / 2)) : 0;
+    const selfCorrectedBonus = 0;
+    const endBonus = finishBonus + trailerBonus + usedCorrectlyBonus;
     if (endBonus > 0) {
       snapPearlStats.finishBonus = finishBonus;
+      snapPearlStats.trailerBonus = trailerBonus;
       snapPearlStats.usedCorrectlyBonus = usedCorrectlyBonus;
       snapPearlStats.selfCorrectedBonus = selfCorrectedBonus;
       snapPearlStats.selfCorrectedExamples = Array.isArray(evaluation.selfCorrectedExamples) ? evaluation.selfCorrectedExamples : [];
       if (state.sessionId === snapSessionId) {
         state.pearlStats.finishBonus = finishBonus;
+        state.pearlStats.trailerBonus = trailerBonus;
         state.pearlStats.usedCorrectlyBonus = usedCorrectlyBonus;
         state.pearlStats.selfCorrectedBonus = selfCorrectedBonus;
         state.diamondCount = snapDiamondCount + endBonus;
@@ -3256,21 +3853,27 @@ ${modeBlock}
     return { scale, grade, weighted };
   }
 
-  async function callGeminiGenerate(modelName, bodyPayload) {
+  async function callGeminiGenerate(modelName, bodyPayload, timeoutMs = 60000) {
     const cleanModel = (modelName || state.config.scoringModel || 'gemini-3.8-flash').replace(/^models\//, '');
     const isCloud = Boolean(state.cloudMode || state.config.cloudManagedKey);
     const res = isCloud
-      ? await fetch('/api/gemini/generate', {
+      ? await fetchWithTimeout('/api/gemini/generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ modelName: cleanModel, body: bodyPayload }),
-        })
-      : await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(state.config.apiKey)}`, {
+        }, timeoutMs)
+      : await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(state.config.apiKey)}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(bodyPayload),
-        });
-    const json = await res.json();
+        }, timeoutMs);
+    const rawResp = await res.text();
+    let json = null;
+    try {
+      json = rawResp ? JSON.parse(rawResp) : null;
+    } catch {
+      throw new Error(`HTTP ${res.status}: ${rawResp.slice(0, 120) || '服务返回非 JSON 响应'}`);
+    }
     if (!res.ok) {
       throw new Error((json && json.error && json.error.message) || `HTTP ${res.status}`);
     }
@@ -3321,11 +3924,27 @@ ${modeBlock}
     }
   }
 
-  async function runKetExaminerScoring(wavBlob) {
-    const modelName = (state.config.scoringModel || 'gemini-3.8-flash').replace(/^models\//, '');
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(state.config.apiKey)}`;
+  function normalizeAudioMimeType(blob, filename = '') {
+    const t = String((blob && blob.type) || '').toLowerCase().split(';')[0].trim();
+    if (t === 'audio/mpeg' || t === 'audio/mp3') return 'audio/mpeg';
+    if (t === 'audio/wav' || t === 'audio/x-wav' || t === 'audio/wave') return 'audio/wav';
+    if (t === 'audio/mp4' || t === 'audio/x-m4a' || t === 'audio/m4a') return 'audio/mp4';
+    if (t === 'audio/webm') return 'audio/webm';
+    if (t === 'audio/ogg') return 'audio/ogg';
+    const ext = String(filename || '').toLowerCase().split('.').pop();
+    const byExt = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', webm: 'audio/webm', ogg: 'audio/ogg' };
+    return byExt[ext] || 'audio/wav';
+  }
 
-    const transcriptText = state.transcript
+  async function runKetExaminerScoring(wavBlob, sessionOverride = null) {
+    const modelName = (state.config.scoringModel || 'gemini-3.8-flash').replace(/^models\//, '');
+    const activeTranscript = (sessionOverride && Array.isArray(sessionOverride.transcript))
+      ? sessionOverride.transcript
+      : state.transcript;
+    const activeMode = (sessionOverride && sessionOverride.mode) || state.mode;
+    const activeTopicTitle = (sessionOverride && sessionOverride.topicTitle) || getEffectiveTopicContext().displayTitle;
+
+    const transcriptText = activeTranscript
       .filter((m) => m.role === 'boy' || m.role === 'ai')
       .map((m) => `[${m.role === 'boy' ? 'Student' : 'Coach'}] ${m.text}`)
       .join('\n');
@@ -3337,9 +3956,9 @@ ${modeBlock}
     );
 
     const childEn = state.config.childEnglishName || 'Lucus';
-    const prompt = `You are a certified Cambridge A2 Key for Schools (KET) Speaking Examiner evaluating ${childEn}, a 9-year-old Chinese boy (goal: Distinction / B1, 140-150).
-Mode: ${state.mode}
-Topic: ${getEffectiveTopicContext().displayTitle}
+    const prompt = `You are a certified Cambridge A2 Key for Schools (KET) Speaking Examiner evaluating ${childEn}, a 9-year-old Chinese boy (goal: Cambridge KET Pass & clear real-world communication, A2+ to B1).
+Mode: ${activeMode}
+Topic: ${activeTopicTitle}
 Existing Active Error Ledger (DO NOT duplicate any of these in newPatterns; map matching errors to targetEvaluations by id): ${allActiveLedgerJson}
 
 Full conversation transcript (note: ASR may occasionally mishear child speech, e.g., "been calm" for "be calm"; if audio is attached, verify pronunciation directly from audio):
@@ -3386,6 +4005,7 @@ Return STRICT JSON matching this exact schema:
   ],
   "coachingTipZh": "给小朋友和家长的2-3句简单易懂、具体可落地的英语提升小指导",
   "praise": "本场最棒的 1 个具体亮点（大白话中文 + 引号内英文原句）",
+  "highlightSentence": "从本场选出 1 句最酷、语法完全正确的英文好句（供下次开场 30 秒热身使用，10-18 词为宜）",
   "upgrades": [
     {
       "original": "孩子原句1",
@@ -3418,7 +4038,7 @@ Return STRICT JSON matching this exact schema:
   }
 }
 IMPORTANT FOR targetEvaluations & selfCorrectedCount:
-- ONLY count usedCorrectlyCount when ${childEn} used the target structure accurately and spontaneously in Step 2 (or a brand-new Transfer sentence in Step 3). DO NOT count Step 1 warm-up echoes or bare phrase repeats (like just saying "so that") as usedCorrectlyCount!
+- ONLY count usedCorrectlyCount and hitCount on ${childEn}'s spontaneous Step 2 chat turns (NOT Step 1 warm-up echoes or Step 3 Movie Trailer repetition). DO NOT count bare phrase repeats as usedCorrectlyCount!
 - selfCorrectedCount: number of times ${childEn} genuinely fixed his own grammar error after a coach prompt during Step 2 or Step 3; list each as "原错 -> 改对的原句" in selfCorrectedExamples.
 Keep newPatterns empty [] unless a brand-new high-frequency error appeared that is NOT covered by any item in Existing Active Error Ledger. Limit newPatterns to at most 1 item.`;
 
@@ -3426,9 +4046,10 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
       const parts = [{ text: prompt }];
       if (attachAudio && wavBlob) {
         const buf = await wavBlob.arrayBuffer();
+        const audioMime = normalizeAudioMimeType(wavBlob, (sessionOverride && sessionOverride.audioFile) || '');
         parts.push({
           inlineData: {
-            mimeType: 'audio/wav',
+            mimeType: audioMime,
             data: arrayBufferToBase64(buf),
           },
         });
@@ -3440,7 +4061,7 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
           temperature: 0.2,
         },
       };
-      const rawText = await callGeminiGenerate(modelName, bodyPayload);
+      const rawText = await callGeminiGenerate(modelName, bodyPayload, attachAudio ? 45000 : 60000);
       const cleanedText = String(rawText || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
       const parsed = JSON.parse(cleanedText);
       if (!parsed || typeof parsed !== 'object') throw new Error('考官模型返回了空结果');
@@ -3474,7 +4095,7 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
       result.pronunciationIssues = [];
       result.pronunciationOverall = '';
       result.dimensionFeedback = result.dimensionFeedback || {};
-      result.dimensionFeedback.pronunciation = '本场未成功上传音频，发音暂无法评估（不从文字猜分）。';
+      result.dimensionFeedback.pronunciation = '本场评分未附带原声音频（设置未开启或音频评分降级），发音暂无法评估（不从文字猜分）。';
     } else {
       result.pronunciationIssues = Array.isArray(result.pronunciationIssues) ? result.pronunciationIssues : [];
       result.pronunciationOverall = typeof result.pronunciationOverall === 'string' ? result.pronunciationOverall : '';
@@ -3552,7 +4173,7 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
       `- **话题**：${session.topicTitle}${session.customNote ? ` (${session.customNote})` : ''}`,
       `- **用时**：${formatTimeMMSS(session.durationSec || 0)}`,
       `- **剑桥模拟分**：**${ev.cambridgeScale} / 150 (${ev.grade})**`,
-      `- **发音评分来源**：${ev.pronunciationSource === 'audio' ? '原声音频实测' : '未上传音频（无法评估）'}`,
+      `- **发音评分来源**：${ev.pronunciationSource === 'audio' ? '原声音频实测' : '未附原声音频评分（仅纯文本）'}`,
       `- **四维得分（满分 5.0）**：语法词汇 ${s.grammarVocab} ｜ 发音 ${s.pronunciation ?? '无法评估'} ｜ 互动 ${s.interactive} ｜ 整体达成 ${s.globalAchievement}`,
       '',
       '## 一、四维考官诊断',
@@ -3599,10 +4220,236 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
     } catch {}
   }
 
+  function triggerBlobDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function refreshSessionViewAfterRecovery(sessionId) {
+    await loadSessions();
+    const updated = state.sessions.find((x) => x.id === sessionId);
+    if ($('tab-history') && $('tab-history').classList.contains('active')) {
+      renderHistoryTab();
+      if (updated) renderSessionDetail(updated);
+    } else if (updated && $('scoreCardSection') && !$('scoreCardSection').classList.contains('hidden') && state.sessionId === sessionId) {
+      renderScoreCard($('scoreCardSection'), updated);
+    }
+  }
+
+  async function rescoreHistoricalSession(session, audioBlobOverride = null, statusEl = null) {
+    const setStatus = (msg) => { if (statusEl) statusEl.textContent = msg; };
+    const boyLines = (session.transcript || []).filter((m) => m.role === 'boy');
+    if (boyLines.length === 0) {
+      setStatus('⚠️ 该场无有效孩子语音转写，无法评分。');
+      return;
+    }
+    try {
+      setStatus(audioBlobOverride ? '正在用原声音频重新评估发音与四维得分（约 15–30 秒）...' : '正在根据逐字稿补评（约 10–20 秒）...');
+      const evaluation = await runKetExaminerScoring(audioBlobOverride, session);
+      const updatedSession = { ...session, evaluation };
+      await apiJson(`/api/autosave?id=${encodeURIComponent(session.id)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updatedSession, null, 2),
+      });
+      await apiJson(`/api/save-report?id=${encodeURIComponent(session.id)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/markdown; charset=utf-8' },
+        body: buildMarkdownReport(updatedSession),
+      });
+      await refreshSessionViewAfterRecovery(session.id);
+    } catch (e) {
+      setStatus(`❌ 评分失败：${e.message}`);
+    }
+  }
+
+  async function uploadBackfillAudio(session, fileOrBlob, filename, statusEl = null) {
+    const setStatus = (msg) => { if (statusEl) statusEl.textContent = msg; };
+    if (!fileOrBlob || fileOrBlob.size < 100) {
+      setStatus('⚠️ 选择的音频文件为空或过小。');
+      return;
+    }
+    const extMatch = String(filename || '').toLowerCase().match(/\.(wav|mp3|webm|ogg|m4a)$/);
+    const ext = extMatch ? extMatch[1] : 'mp3';
+    const targetName = `${session.id}.${ext}`;
+    try {
+      setStatus(`正在上传并转码音频 (${(fileOrBlob.size / 1024 / 1024).toFixed(1)} MB)...`);
+      const headers = { 'Content-Type': normalizeAudioMimeType(fileOrBlob, targetName) };
+      const res = await fetchWithTimeout(`/api/save-audio?filename=${encodeURIComponent(targetName)}`, {
+        method: 'POST',
+        headers,
+        body: fileOrBlob,
+      }, 45000);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const uploadedName = (data && data.audioFile) || targetName;
+      const updatedSession = { ...session, audioFile: uploadedName };
+      await apiJson(`/api/autosave?id=${encodeURIComponent(session.id)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updatedSession, null, 2),
+      });
+      if (state.lastFailedAudio && state.lastFailedAudio.sessionId === session.id) {
+        state.lastFailedAudio = null;
+      }
+      await deleteIdbAudio(session.id);
+      if (!updatedSession.evaluation || updatedSession.evaluation.pronunciationSource !== 'audio') {
+        if (fileOrBlob.size <= 14 * 1024 * 1024) {
+          setStatus('✅ 音频已上传！正在自动用原声补评发音...');
+          await rescoreHistoricalSession(updatedSession, fileOrBlob, statusEl);
+          return;
+        }
+        try {
+          setStatus('✅ 音频已上传！原文件 >14MB，正在拉取压缩 MP3 自动重评发音...');
+          const mp3Res = await fetchWithTimeout(`/audio/${encodeURIComponent(uploadedName)}`, {}, 25000);
+          if (mp3Res.ok) {
+            const mp3Blob = await mp3Res.blob();
+            if (mp3Blob && mp3Blob.size > 100 && mp3Blob.size <= 14 * 1024 * 1024) {
+              await rescoreHistoricalSession(updatedSession, mp3Blob, statusEl);
+              return;
+            }
+          }
+        } catch (mp3Err) {
+          console.warn('Auto MP3 rescore fallback:', mp3Err);
+        }
+        setStatus('✅ 音频已上传！因原文件 >14MB，请点击「🔊 用云端录音重评发音」使用压缩后的 MP3 重评。');
+      }
+      await refreshSessionViewAfterRecovery(session.id);
+    } catch (e) {
+      setStatus(`❌ 上传失败：${e.message}`);
+    }
+  }
+
+  function buildAudioRecoveryBoxHtml(session) {
+    if (session.audioFile) return '';
+    const hasRamBackup = Boolean(state.lastFailedAudio && state.lastFailedAudio.sessionId === session.id);
+    const idbRec = state.idbBackups && state.idbBackups[session.id];
+    const hasIdbBackup = Boolean(idbRec);
+    const hasLocalBackup = hasRamBackup || hasIdbBackup;
+    let descText = '如有外部设备（手机/录音笔）录音，可补充上传 MP3/WAV/M4A 后自动补评发音。';
+    if (hasRamBackup) {
+      descText = `上传曾中断（${escapeHtml(state.lastFailedAudio.error)}），浏览器仍保留本场本地 WAV 备份（已同步写入 IndexedDB，刷新也不丢）。`;
+    } else if (hasIdbBackup) {
+      descText = `浏览器本地暂存了本场录音（约 ${formatTimeMMSS(Math.round((idbRec.totalSamples || 0) / 16000))}），刷新页面也不会丢失，可一键补传或下载。`;
+    }
+    return `
+      <div class="upgrade-card" style="background:var(--amber-soft);border-color:#fcd34d;display:grid;gap:8px;">
+        <div>
+          <strong>📤 本场暂无云端录音</strong>
+          <span style="font-size:12px;color:var(--muted);margin-left:6px;">${descText}</span>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          ${hasLocalBackup ? `
+            <button type="button" class="btn btn-amber btn-sm retry-upload-audio-btn">🔄 重试上传录音</button>
+            <button type="button" class="btn btn-outline btn-sm download-backup-audio-btn">💾 下载本地 WAV 备份</button>` : ''}
+          <button type="button" class="btn btn-outline btn-sm backfill-audio-btn">📤 补充上传音频</button>
+          <input type="file" class="backfill-audio-input" accept=".mp3,.wav,.m4a,.webm,.ogg,audio/*" hidden />
+        </div>
+        <div class="recovery-status-text" style="font-size:12px;color:var(--muted);"></div>
+      </div>`;
+  }
+
+  function bindAudioRecoveryHandlers(container, session) {
+    const statusEl = container.querySelector('.recovery-status-text');
+    const getLocalBackupBlob = async () => {
+      if (state.lastFailedAudio && state.lastFailedAudio.sessionId === session.id) {
+        return { blob: state.lastFailedAudio.blob, filename: state.lastFailedAudio.filename };
+      }
+      if (state.idbBackups && state.idbBackups[session.id]) {
+        const blob = await buildWavFromIdb(session.id);
+        return blob ? { blob, filename: `${session.id}.wav` } : null;
+      }
+      return null;
+    };
+    const retryBtn = container.querySelector('.retry-upload-audio-btn');
+    if (retryBtn) {
+      retryBtn.addEventListener('click', async () => {
+        retryBtn.disabled = true;
+        try {
+          if (statusEl) statusEl.textContent = '正在读取本地暂存录音...';
+          const backup = await getLocalBackupBlob();
+          if (!backup) {
+            if (statusEl) statusEl.textContent = '⚠️ 未找到本地暂存录音。';
+            return;
+          }
+          await uploadBackfillAudio(session, backup.blob, backup.filename, statusEl);
+        } finally {
+          retryBtn.disabled = false;
+        }
+      });
+    }
+    const dlBtn = container.querySelector('.download-backup-audio-btn');
+    if (dlBtn) {
+      dlBtn.addEventListener('click', async () => {
+        dlBtn.disabled = true;
+        try {
+          const backup = await getLocalBackupBlob();
+          if (!backup) {
+            if (statusEl) statusEl.textContent = '⚠️ 未找到本地暂存录音。';
+            return;
+          }
+          triggerBlobDownload(backup.blob, backup.filename);
+        } finally {
+          dlBtn.disabled = false;
+        }
+      });
+    }
+    const upBtn = container.querySelector('.backfill-audio-btn');
+    const upInput = container.querySelector('.backfill-audio-input');
+    if (upBtn && upInput) {
+      upBtn.addEventListener('click', () => upInput.click());
+      upInput.addEventListener('change', (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (f) uploadBackfillAudio(session, f, f.name, statusEl);
+        e.target.value = '';
+      });
+    }
+    const rescoreTextBtn = container.querySelector('.rescore-text-btn');
+    if (rescoreTextBtn) {
+      rescoreTextBtn.addEventListener('click', () => {
+        rescoreTextBtn.disabled = true;
+        rescoreHistoricalSession(session, null, statusEl)
+          .finally(() => { rescoreTextBtn.disabled = false; });
+      });
+    }
+    const rescoreCloudAudioBtn = container.querySelector('.rescore-cloud-audio-btn');
+    if (rescoreCloudAudioBtn && session.audioFile) {
+      rescoreCloudAudioBtn.addEventListener('click', async () => {
+        rescoreCloudAudioBtn.disabled = true;
+        try {
+          if (statusEl) statusEl.textContent = '正在读取云端录音并重新评估发音...';
+          const res = await fetchWithTimeout(`/audio/${encodeURIComponent(session.audioFile)}`, {}, 30000);
+          if (!res.ok) throw new Error(`读取录音失败 HTTP ${res.status}`);
+          const blob = await res.blob();
+          await rescoreHistoricalSession(session, blob, statusEl);
+        } catch (e) {
+          if (statusEl) statusEl.textContent = `❌ 失败：${e.message}`;
+        } finally {
+          rescoreCloudAudioBtn.disabled = false;
+        }
+      });
+    }
+  }
+
   function renderScoreCard(container, session) {
     const ev = session.evaluation;
     if (!ev) {
-      container.innerHTML = '<div class="empty-hint">该场记录尚未生成评分报告。</div>';
+      container.innerHTML = `
+        <div class="upgrade-card" style="display:grid;gap:8px;">
+          <div class="empty-hint" style="padding:0;text-align:left;">该场记录尚未生成评分报告。</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-sm rescore-text-btn">🎯 立即补评（纯文本）</button>
+          </div>
+          ${session.audioFile ? '' : buildAudioRecoveryBoxHtml(session)}
+          <div class="recovery-status-text" style="font-size:12px;color:var(--muted);"></div>
+        </div>`;
+      bindAudioRecoveryHandlers(container, session);
       return;
     }
     const s = ev.scores || {};
@@ -3632,7 +4479,10 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
 
     const sourceTag = ev.pronunciationSource === 'audio'
       ? '<span class="tag">🔊 发音基于原声音频实测</span>'
-      : '<span class="tag" style="background:var(--amber-soft);color:var(--amber);">⚠️ 未上传音频 · 发音暂无法评估</span>';
+      : '<span class="tag" style="background:var(--amber-soft);color:var(--amber);">⚠️ 本场仅纯文本评分 · 发音暂无法评估</span>';
+    const audioRescoreBtnHtml = (session.audioFile && ev.pronunciationSource !== 'audio')
+      ? '<button type="button" class="btn btn-amber btn-sm rescore-cloud-audio-btn">🔊 用云端录音重评发音</button>'
+      : '';
 
     const ch = getEffectiveCharacter();
     const rs = session.rewardsSummary;
@@ -3663,6 +4513,7 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
           <span class="grade-badge ${gradeCls}">${escapeHtml(ev.grade)}</span>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end;">
             ${sourceTag}
+            ${audioRescoreBtnHtml}
             <button type="button" class="btn btn-outline btn-sm copy-wechat-report-btn">📋 复制战报</button>
           </div>
         </div>
@@ -3678,7 +4529,7 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
           const isMissingPron = label === 'Pronunciation' && ev.pronunciationSource !== 'audio' && (val === null || val === undefined);
           const valLabel = isMissingPron ? '无法评估' : `${val} / 5.0`;
           const barWidth = isMissingPron ? 0 : Math.min(100, (Number(val) || 0) * 20);
-          const noteText = isMissingPron ? '本场未上传音频，发音暂无法评估' : (note || '');
+          const noteText = isMissingPron ? '本场评分未附带原声音频，发音暂无法评估' : (note || '');
           return `
           <div class="dim-card">
             <div class="dim-top"><span>${label}</span><span>${valLabel}</span></div>
@@ -3755,7 +4606,10 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
           ${session.retellFeedback ? `<span style="font-size:12px;color:var(--muted);margin-left:8px;">${escapeHtml(session.retellFeedback)}</span>` : ''}
         </div>` : ''}
       ${audioHtml}
+      ${buildAudioRecoveryBoxHtml(session)}
+      ${(session.audioFile && ev.pronunciationSource !== 'audio') ? '<div class="recovery-status-text" style="font-size:12px;color:var(--muted);margin-top:6px;"></div>' : ''}
     `;
+    bindAudioRecoveryHandlers(container, session);
     const audioEl = container.querySelector('#scoreAudioPlayer');
     if (audioEl) {
       audioEl.addEventListener('error', () => {
@@ -4219,12 +5073,11 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
     const sid = (snap && snap.sessionId) || state.sessionId;
     const topicTitle = (snap && snap.topicTitle) || getEffectiveTopicContext().displayTitle;
     const parts = [];
-    if (s.echoIdsLit.size > 0) parts.push(`旧错通关 +${s.echoIdsLit.size}`);
+    if (s.echoIdsLit.size > 0) parts.push(`热身通关 +${s.echoIdsLit.size}`);
     if (s.topicCuePearls > 0) parts.push(`连接词 +${s.topicCuePearls}`);
-    if (s.longSentenceCount > 0) parts.push(`长句连击 +${s.longSentenceCount}`);
-    if (s.questionCount > 0) parts.push(`主动反问 +${s.questionCount}`);
-    if (s.usedCorrectlyBonus > 0) parts.push(`自主用对 +${s.usedCorrectlyBonus}`);
-    if (s.selfCorrectedBonus > 0) parts.push(`自己改对 +${s.selfCorrectedBonus}`);
+    if (s.questionCount > 0) parts.push(`主动提问 +${s.questionCount}`);
+    if (s.trailerBonus > 0) parts.push(`预告片重拍 +${s.trailerBonus}`);
+    if (s.usedCorrectlyBonus > 0) parts.push(`语法清晰 +${s.usedCorrectlyBonus}`);
     if (s.finishBonus > 0) parts.push(`完赛 +${s.finishBonus}`);
     const breakdownText = parts.join(' ｜ ') || '基础参与';
 

@@ -553,6 +553,35 @@
         "What is the hardest part of learning English for you?",
         "Do you think robots will help teachers in future classrooms? Why?"
       ]
+    },
+    {
+      "id": "benchmark_v1",
+      "benchmark": true,
+      "title": "Benchmark v1 · Monthly Speaking Check (DO NOT EDIT)",
+      "zhTitle": "📏 月考基线 v1 （固定 10 题·约 8 分钟·每 4 周同题复测）",
+      "part1Questions": [
+        "What's your name? And how old are you?",
+        "What did you do last weekend?",
+        "What do your parents let you do at the weekend?",
+        "Why do people wear helmets when they ride bikes?"
+      ],
+      "part2Theme": "Doing Things Together on Weekend",
+      "cards": [
+        { "icon": "🍿", "label": "Watching a film", "hint": "" },
+        { "icon": "🚴", "label": "Riding bikes in a park", "hint": "" },
+        { "icon": "🍳", "label": "Cooking dinner at home", "hint": "" },
+        { "icon": "🐕", "label": "Walking a pet", "hint": "" },
+        { "icon": "🏛️", "label": "Visiting a science museum", "hint": "" }
+      ],
+      "part2FollowUps": [
+        "Look at the five pictures. Which one is the best for a family weekend? Why?",
+        "Now you ask me a question about the pictures. (Wait for HIM to ask; then answer in one short sentence.)",
+        "What can people do at a science museum?",
+        "Tell me about a day you remember. What happened?",
+        "What will you do if it rains this Saturday?",
+        "Tell me about a person who is good at something."
+      ],
+      "examinerNote": "BENCHMARK RULES (HIGHEST PRIORITY, this is a measurement, not a lesson): Ask the 10 questions in EXACTLY this order and do not skip, reorder or add questions: Part 1 questions 1-4, then Part 2 follow-ups 1-6 (the 5 pictures are on screen for the first Part 2 question only). 1) Do NOT praise, comment on, correct, recast, or model any answer. After each answer say only a neutral 'Thank you.' or 'OK.' and move to the next question. 2) If he pauses, wait 5 seconds, then repeat the SAME question once, word for word; if he is still silent, say 'That's OK' and move on. 3) NEVER explain a word, give hints, or finish his sentence. 4) Keep every examiner turn to one short sentence. 5) After question 10, say 'Thank you, that is the end of the test.' and stop."
     }
   ]
 }

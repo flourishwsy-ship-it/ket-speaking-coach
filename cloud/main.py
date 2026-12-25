@@ -54,7 +54,7 @@ SESSION_TTL_SEC = 90 * 24 * 3600
 
 SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,80}$")
 SAFE_MODEL_RE = re.compile(r"^[a-zA-Z0-9._-]{1,80}$")
-SAFE_AUDIO_RE = re.compile(r"^[a-zA-Z0-9_.-]{1,100}\.(wav|mp3|webm|ogg)$", re.IGNORECASE)
+SAFE_AUDIO_RE = re.compile(r"^[a-zA-Z0-9_.-]{1,100}\.(wav|mp3|webm|ogg|m4a)$", re.IGNORECASE)
 
 GEMINI_LIVE_URL = (
     "wss://generativelanguage.googleapis.com/ws/"
@@ -185,6 +185,37 @@ def ws_reports_col(ns: str):
     return get_db().collection("workspaces").document(ns).collection("reports")
 
 
+def _fs_get(doc):
+    return doc.get()
+
+
+def _fs_set(doc, data, merge: bool = False):
+    return doc.set(data, merge=merge)
+
+
+def _fs_list_sessions(ns: str) -> list[dict]:
+    docs = ws_sessions_col(ns).stream()
+    items = []
+    for doc in docs:
+        d = doc.to_dict() or {}
+        if d:
+            items.append(d)
+    items.sort(key=lambda x: str(x.get("startedAt") or x.get("createdAt") or x.get("id") or ""), reverse=True)
+    return items
+
+
+def _gcs_upload_bytes(bucket, blob_name: str, raw: bytes, content_type: str) -> None:
+    bucket.blob(blob_name).upload_from_string(raw, content_type=content_type)
+
+
+def _gcs_download_if_exists(bucket, blob_name: str, dest: Path) -> bool:
+    blob = bucket.blob(blob_name)
+    if blob.exists():
+        blob.download_to_filename(str(dest))
+        return True
+    return False
+
+
 @app.get("/api/health")
 async def api_health():
     return JSONResponse({"ok": True, "cloud": True, "hasKey": bool(GEMINI_API_KEY)})
@@ -282,7 +313,7 @@ async def api_topics(request: Request):
 @app.get("/api/config")
 async def api_get_config(request: Request):
     user = require_user(request)
-    snap = ws_doc(user["ns"], "config").get()
+    snap = await asyncio.to_thread(_fs_get, ws_doc(user["ns"], "config"))
     data = dict(DEFAULT_CONFIG)
     if snap.exists:
         data.update(snap.to_dict() or {})
@@ -301,14 +332,14 @@ async def api_post_config(request: Request):
     clean.pop("apiKey", None)
     clean.pop("syncToken", None)
     clean["cloudManagedKey"] = True
-    ws_doc(user["ns"], "config").set(clean, merge=True)
+    await asyncio.to_thread(_fs_set, ws_doc(user["ns"], "config"), clean, True)
     return JSONResponse({"ok": True})
 
 
 @app.get("/api/ledger")
 async def api_get_ledger(request: Request):
     user = require_user(request)
-    snap = ws_doc(user["ns"], "ledger").get()
+    snap = await asyncio.to_thread(_fs_get, ws_doc(user["ns"], "ledger"))
     if not snap.exists:
         return JSONResponse([])
     items = (snap.to_dict() or {}).get("items", [])
@@ -321,14 +352,14 @@ async def api_post_ledger(request: Request):
     body = await request.json()
     if not isinstance(body, list):
         raise HTTPException(status_code=400, detail="Expected array")
-    ws_doc(user["ns"], "ledger").set({"items": body, "updatedAt": int(time.time())})
+    await asyncio.to_thread(_fs_set, ws_doc(user["ns"], "ledger"), {"items": body, "updatedAt": int(time.time())})
     return JSONResponse({"ok": True})
 
 
 @app.get("/api/rewards")
 async def api_get_rewards(request: Request):
     user = require_user(request)
-    snap = ws_doc(user["ns"], "rewards").get()
+    snap = await asyncio.to_thread(_fs_get, ws_doc(user["ns"], "rewards"))
     if not snap.exists:
         return JSONResponse(DEFAULT_REWARDS)
     data = dict(DEFAULT_REWARDS)
@@ -342,20 +373,14 @@ async def api_post_rewards(request: Request):
     body = await request.json()
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="Expected object")
-    ws_doc(user["ns"], "rewards").set(body)
+    await asyncio.to_thread(_fs_set, ws_doc(user["ns"], "rewards"), body)
     return JSONResponse({"ok": True})
 
 
 @app.get("/api/sessions")
 async def api_get_sessions(request: Request):
     user = require_user(request)
-    docs = ws_sessions_col(user["ns"]).stream()
-    items = []
-    for doc in docs:
-        d = doc.to_dict() or {}
-        if d:
-            items.append(d)
-    items.sort(key=lambda x: str(x.get("startedAt") or x.get("createdAt") or x.get("id") or ""), reverse=True)
+    items = await asyncio.to_thread(_fs_list_sessions, user["ns"])
     return JSONResponse(items)
 
 
@@ -364,7 +389,7 @@ async def api_get_session(request: Request, id: str = ""):
     user = require_user(request)
     if not SAFE_ID_RE.match(id):
         raise HTTPException(status_code=400, detail="invalid id")
-    snap = ws_sessions_col(user["ns"]).document(id).get()
+    snap = await asyncio.to_thread(_fs_get, ws_sessions_col(user["ns"]).document(id))
     if not snap.exists:
         raise HTTPException(status_code=404, detail="session not found")
     return JSONResponse(snap.to_dict() or {})
@@ -378,7 +403,7 @@ async def api_autosave(request: Request, id: str = ""):
     body = await request.json()
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="Expected object")
-    ws_sessions_col(user["ns"]).document(id).set(body)
+    await asyncio.to_thread(_fs_set, ws_sessions_col(user["ns"]).document(id), body)
     return JSONResponse({"ok": True})
 
 
@@ -388,7 +413,11 @@ async def api_save_report(request: Request, id: str = ""):
     if not SAFE_ID_RE.match(id):
         raise HTTPException(status_code=400, detail="invalid id")
     raw = (await request.body()).decode("utf-8", errors="replace")
-    ws_reports_col(user["ns"]).document(id).set({"markdown": raw, "updatedAt": int(time.time())})
+    await asyncio.to_thread(
+        _fs_set,
+        ws_reports_col(user["ns"]).document(id),
+        {"markdown": raw, "updatedAt": int(time.time())},
+    )
     return JSONResponse({"ok": True, "file": f"cloud/reports/{id}.md"})
 
 
@@ -458,7 +487,8 @@ async def api_save_audio(request: Request, filename: str = ""):
     final_name = safe_name
     final_path = in_path
     try:
-        proc = subprocess.run(
+        proc = await asyncio.to_thread(
+            subprocess.run,
             ["ffmpeg", "-y", "-i", str(in_path), "-ac", "1", "-ar", "16000", "-b:a", "64k", str(mp3_path)],
             capture_output=True,
             timeout=60,
@@ -474,12 +504,20 @@ async def api_save_audio(request: Request, filename: str = ""):
     final_bytes = final_path.read_bytes()
     result = {"ok": True, "audioFile": final_name, "bytes": len(final_bytes)}
 
+    mime_map = {
+        ".mp3": "audio/mpeg",
+        ".wav": "audio/wav",
+        ".m4a": "audio/mp4",
+        ".webm": "audio/webm",
+        ".ogg": "audio/ogg",
+    }
+    ctype = mime_map.get(Path(final_name).suffix.lower(), "application/octet-stream")
+
     bucket = get_gcs_bucket()
     if bucket is not None:
         try:
             blob_name = f"{user['ns']}/{final_name}"
-            ctype = "audio/mpeg" if final_name.lower().endswith(".mp3") else "audio/wav"
-            bucket.blob(blob_name).upload_from_string(final_bytes, content_type=ctype)
+            await asyncio.to_thread(_gcs_upload_bytes, bucket, blob_name, final_bytes, ctype)
             result["gcsSaved"] = True
         except Exception as exc:
             result["gcsError"] = str(exc)
@@ -503,7 +541,7 @@ async def api_get_audio(request: Request, filename: str, download: int = 0):
         raise HTTPException(status_code=400, detail="invalid audio name")
     safe_name = Path(filename).name
     candidates = [safe_name]
-    if safe_name.lower().endswith(".wav"):
+    if safe_name.lower().endswith((".wav", ".m4a", ".webm", ".ogg")):
         candidates.append(f"{Path(safe_name).stem}.mp3")
 
     target = None
@@ -514,15 +552,21 @@ async def api_get_audio(request: Request, filename: str, download: int = 0):
             target = cand_path
             break
         if bucket is not None:
-            blob = bucket.blob(f"{user['ns']}/{cand}")
-            if blob.exists():
-                blob.download_to_filename(str(cand_path))
+            found = await asyncio.to_thread(_gcs_download_if_exists, bucket, f"{user['ns']}/{cand}", cand_path)
+            if found:
                 target = cand_path
                 break
 
     if target is None or not target.is_file():
         raise HTTPException(status_code=404, detail="audio not found")
-    media = "audio/mpeg" if target.suffix.lower() == ".mp3" else "audio/wav"
+    mime_map = {
+        ".mp3": "audio/mpeg",
+        ".wav": "audio/wav",
+        ".m4a": "audio/mp4",
+        ".webm": "audio/webm",
+        ".ogg": "audio/ogg",
+    }
+    media = mime_map.get(target.suffix.lower(), "application/octet-stream")
     if download == 1:
         return FileResponse(target, media_type=media, filename=target.name)
     return FileResponse(target, media_type=media)

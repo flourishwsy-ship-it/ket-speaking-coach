@@ -491,6 +491,26 @@ select, input[type="text"], input[type="password"] {
   font-size: 18px;
   line-height: 1.62;
 }
+.transcript-box.teleprompter-mode {
+  border-color: #f59e0b;
+  background: #fffbeb;
+}
+.transcript-box.blind-mode .msg {
+  filter: blur(8px);
+  user-select: none;
+  opacity: 0.32;
+  transition: filter 0.2s ease, opacity 0.2s ease;
+}
+.transcript-box.blind-mode .msg.system {
+  filter: none;
+  opacity: 0.9;
+}
+.transcript-box.blind-mode .msg.peek-reveal {
+  filter: none;
+  opacity: 1;
+  border-color: var(--amber);
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.22);
+}
 .empty-hint { color: var(--muted); font-size: 13px; text-align: center; padding: 30px 10px; }
 .msg {
   max-width: 88%;
@@ -1334,6 +1354,25 @@ select, input[type="text"], input[type="password"] {
 .subtitle-head-left h2 {
   margin: 0;
   font-size: 16px;
+}
+.subtitle-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.blind-subtitle-banner {
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  margin-bottom: 8px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 600;
+}
+.blind-subtitle-banner.teleprompter {
+  background: var(--amber-soft);
+  color: #92400e;
 }
 .scaffold-switcher {
   margin-top: 12px;

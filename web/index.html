@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-title" content="KET口语教练" />
   <meta name="theme-color" content="#2563eb" />
   <title>哼哼 KET 口语教练 · 卓越冲刺</title>
-  <link rel="stylesheet" href="/styles.css?v=v175" />
+  <link rel="stylesheet" href="/styles.css?v=v179" />
 </head>
 <body>
   <header class="topbar">
@@ -15,7 +15,7 @@
       <div class="brand-badge">KET</div>
       <div>
         <h1 id="brandTitle">哼哼 KET 口语教练</h1>
-        <p class="subtitle">2027.05 Distinction (140–150) · 12 分钟闭环训练</p>
+        <p class="subtitle">真实沟通清晰度 · 9 分钟闭环训练（7 分钟畅聊 + 2 分钟预告片重拍）</p>
       </div>
     </div>
 
@@ -44,6 +44,9 @@
       <button id="bannerOpenSettingsBtn" class="btn btn-primary btn-sm">去配置 Key</button>
     </section>
 
+    <!-- Local IndexedDB unsaved audio recovery banner -->
+    <section id="localAudioRecoveryBanner" class="banner hidden" style="flex-direction:column;align-items:stretch;gap:8px;background:var(--amber-soft);border-color:#fcd34d;"></section>
+
     <!-- TAB 1: TRAIN -->
     <section id="tab-train" class="tab-panel active">
       <div class="control-card">
@@ -52,13 +55,13 @@
             <span id="activeModeLabel" class="tag">Mode A</span>
             <span id="activeCharLabel" class="active-meta-chip">👾 末影人</span>
             <span id="activeTopicLabel" class="active-meta-text">话题加载中...</span>
-            <span id="activeStepLabel" class="active-step-pill">Step 1 · 旧错通关</span>
+            <span id="activeStepLabel" class="active-step-pill">Step 1 · 好句热身</span>
           </div>
           <div class="active-session-controls">
-            <span id="activeCountdown" class="active-countdown">12:00</span>
+            <span id="activeCountdown" class="active-countdown">09:00</span>
             <button id="activePauseBtn" type="button" class="btn btn-outline btn-sm">⏸️ 暂停</button>
             <button id="activeMuteBtn" type="button" class="btn btn-outline btn-sm">🔇 静音</button>
-            <button id="activeReviewBtn" type="button" class="btn btn-amber btn-sm">✨ 升阶重说</button>
+            <button id="activeReviewBtn" type="button" class="btn btn-amber btn-sm">🎬 预告片重拍</button>
             <button id="activeFinishBtn" type="button" class="btn btn-success btn-sm">🏁 结束打分</button>
             <button id="toggleConfigBarBtn" type="button" class="btn btn-outline btn-sm">⚙️ 展开配置</button>
           </div>
@@ -77,10 +80,10 @@
                 <input id="trialModeToggle" type="checkbox" />
                 <span>🧪 试验不记档</span>
               </label>
-              <button id="startBtn" class="btn btn-primary">🎙️ 开始 12 分钟训练</button>
+              <button id="startBtn" class="btn btn-primary">🎙️ 开始 9 分钟训练</button>
               <button id="pauseBtn" class="btn btn-outline hidden">⏸️ 暂停</button>
               <button id="muteBtn" class="btn btn-outline hidden">🔇 静音麦克风</button>
-              <button id="reviewBtn" class="btn btn-amber hidden">✨ 进入升阶重说</button>
+              <button id="reviewBtn" class="btn btn-amber hidden">🎬 进入预告片重拍</button>
               <button id="finishBtn" class="btn btn-success hidden">🏁 结束并打分</button>
             </div>
           </div>
@@ -118,22 +121,22 @@
           <div class="step active" data-step="1">
             <span class="step-num">1</span>
             <div>
-              <div class="step-title">旧错通关</div>
-              <div id="step1TimeHint" class="step-time">按旧错数灵活通关</div>
+              <div class="step-title">好句热身</div>
+              <div id="step1TimeHint" class="step-time">30 秒语法热身</div>
             </div>
           </div>
           <div class="step" data-step="2">
             <span class="step-num">2</span>
             <div>
-              <div class="step-title">主题实战</div>
-              <div class="step-time">主题深度实战</div>
+              <div class="step-title">痛快畅聊</div>
+              <div class="step-time">7 分钟零打断交流</div>
             </div>
           </div>
           <div class="step" data-step="3">
             <span class="step-num">3</span>
             <div>
-              <div class="step-title">升阶重说</div>
-              <div class="step-time">收官升阶重说</div>
+              <div class="step-title">预告片重拍</div>
+              <div class="step-time">2 分钟高光精修</div>
             </div>
           </div>
           <div class="step" data-step="4">
@@ -146,8 +149,8 @@
         </div>
         <div class="timer-box">
           <div class="timer-label">剩余倒计时</div>
-          <div id="countdownTimer" class="timer-value">12:00</div>
-          <div class="autosave-hint">按旧错数灵活推进</div>
+          <div id="countdownTimer" class="timer-value">09:00</div>
+          <div class="autosave-hint">7 分钟畅聊 + 2 分钟重拍</div>
         </div>
       </div>
 
@@ -178,16 +181,15 @@
                 <strong>🎁 末影珍珠 / 角色能量获取规则（1 颗 = 课后转盘 1 次）</strong>
               </div>
               <ul>
-                <li><strong>① 消灭今日旧错</strong>：说出右侧旧错正确表达，每条 +1（上限 2）</li>
-                <li><strong>② 点亮连接词芯片</strong>：每点亮 2 个目标连接词 +1（上限 2）</li>
-                <li><strong>③ 长句能量连击</strong>：单轮 ≥15 词且含逻辑连接词 +1（上限 3）</li>
-                <li><strong>④ 主动互动反问</strong>：主动向 AI 提问反问 +1（上限 1）</li>
-                <li><strong>⑤ 完赛与高分奖</strong>：打分完赛 +1；≥133 再 +1；≥140 卓越再 +1</li>
+                <li><strong>① 完赛基础奖</strong>：完成对话（≥3 轮）+1</li>
+                <li><strong>② 预告片高光重拍</strong>：完成最后 2 分钟预告片重拍 +1</li>
+                <li><strong>③ 自由聊语法清晰奖</strong>：前 7 分钟畅聊中自主用对核心结构（一次说对 1 分、提醒后改对 0.5 分，每满 2 分 +1，上限 3）</li>
+                <li><strong>④ 主动提问 / 连接词</strong>：主动向 AI 提完整问题 +1；点亮 3 个连接词 +1</li>
               </ul>
               <div class="pearl-rules-foot">课后每颗珍珠可转 1 次幸运转盘（保底 10~50 积分），积分可兑换 Minecraft 时长、零食或乐高！</div>
             </div>
 
-            <div id="liveStageSignal" class="live-stage-signal hidden" data-stage="1">🎯 第 1/3 阶段 · 旧错通关</div>
+            <div id="liveStageSignal" class="live-stage-signal hidden" data-stage="1">🎯 第 1/3 阶段 · 30 秒好句热身</div>
 
             <div id="reconnectBanner" class="reconnect-banner hidden">
               <span id="reconnectBannerText">⚡ 网络波动，正在自动重连...</span>
@@ -210,7 +212,7 @@
               <div id="coachCallout" class="coach-callout hidden">Spot on!</div>
               <div id="rewardBurstLayer" class="reward-burst-layer"></div>
               <div id="finishCountdownOverlay" class="finish-countdown-overlay hidden">
-                <div class="finish-countdown-badge">⏰ 12 分钟训练完成</div>
+                <div class="finish-countdown-badge">⏰ 9 分钟训练完成</div>
                 <div id="finishCountdownNum" class="finish-countdown-num">10</div>
                 <div id="finishCountdownTip" class="finish-countdown-tip">准备收尾，即将提醒结束并打分</div>
               </div>
@@ -249,10 +251,15 @@
                 <h2>💬 实时对话字幕</h2>
                 <span id="autosaveStatus" class="autosave-hint">实时自动存盘已就绪</span>
               </div>
-              <button id="subtitleSizeBtn" type="button" class="btn btn-outline btn-sm">🔍 大字字幕</button>
+              <div class="subtitle-head-actions">
+                <button id="peekSubtitleBtn" type="button" class="btn btn-amber btn-sm hidden" title="听不懂时偷看 AI 上一句（6 秒后自动盖回）">👀 偷看上一句</button>
+                <button id="toggleBlindSubtitleBtn" type="button" class="btn btn-outline btn-sm" title="切换盲听遮罩或完整字幕">🙈 盲听中</button>
+                <button id="subtitleSizeBtn" type="button" class="btn btn-outline btn-sm">🔍 大字字幕</button>
+              </div>
             </div>
+            <div id="blindSubtitleBanner" class="blind-subtitle-banner hidden">🎧 盲听练耳中 · 听不懂可先用英文问 AI，或点右上角「👀 偷看上一句」</div>
             <div id="transcriptBox" class="transcript-box">
-              <div class="empty-hint">戴好耳机，点击上方「🎙️ 开始 12 分钟训练」，AI 与 Lucus 的每一句英文转写都会实时滚屏显示在这里。</div>
+              <div class="empty-hint">戴好耳机，点击上方「🎙️ 开始 9 分钟训练」，AI 与 Lucus 的每一句英文转写都会实时滚屏显示在这里。</div>
             </div>
             <div class="nudge-row">
               <input id="nudgeInput" type="text" placeholder="家长静默提示（如：Ask him to compare Endermen and Creepers）" />
@@ -270,7 +277,7 @@
             <div id="subtab-scaffold" class="subtab-panel active">
               <div id="customTopicOverrideBanner" class="custom-override-banner hidden"></div>
               <div class="subblock" style="margin-bottom:10px;">
-                <div class="subblock-title">Step 1 · 今日待消灭旧错（开场先造 1 句，说对即 +1 颗）</div>
+                <div class="subblock-title">Step 1 · 今日 30 秒语法热身（只看正例，说对语法即开聊）</div>
                 <div id="echoCheckCards" class="echo-cards"></div>
               </div>
               <div class="subblock" style="margin-bottom:0;">
@@ -611,6 +618,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=v175"></script>
+  <script src="/app.js?v=v179"></script>
 </body>
 </html>
