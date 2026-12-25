@@ -1372,9 +1372,7 @@
     if ($('pearlProgressFill')) $('pearlProgressFill').style.width = `${pct}%`;
     if ($('pearlProgressLabel')) {
       const unitName = ch.id === 'enderman' ? '末影珍珠' : (ch.id === 'nailong' ? '奶龙星星' : '能量徽章');
-      $('pearlProgressLabel').textContent = count >= 8
-        ? `${ch.rewardIcon} 本场实时获得 ${unitName}：${count} 颗（🎉 已达标！继续冲刺！）`
-        : `${ch.rewardIcon} 本场实时获得 ${unitName}：${count} 颗 / 目标 8–10 颗`;
+      $('pearlProgressLabel').textContent = `${ch.rewardIcon} 本场实时获得 ${unitName}：${count} 颗`;
     }
     if ($('pearlGoalBadge')) {
       $('pearlGoalBadge').textContent = count > 0 ? `已解锁 ${count} 次转盘` : '待解锁转盘';
@@ -1392,12 +1390,12 @@
       if (s.peekPenalty > 0) parts.push(`偷看超3次 -${s.peekPenalty}`);
       if (state.isRunning) {
         bd.textContent = parts.length
-          ? `已得：${parts.join(' · ')} ｜ 课后补发完赛/重拍/语法清晰奖`
-          : '盘中实时累计：热身 +1 · 句式每亮 2 个 +1 · 提问 +1（课后补发完赛/重拍/语法奖）';
+          ? `已得：${parts.join(' · ')} ｜ 课后补发完赛/重拍/语法`
+          : '实时累计：热身 +1 · 句式每亮 2 个 +1 · 提问 +1';
       } else if (parts.length) {
-        bd.textContent = `本场实时明细：${parts.join(' · ')}`;
+        bd.textContent = `明细：${parts.join(' · ')}`;
       } else {
-        bd.textContent = '盘中实时计分：热身 +1 · 句式点亮 +2 · 提问 +2 ｜ 课后结算：完赛 +2 · 重拍 +2 · 语法清晰 +3';
+        bd.textContent = '盘中：热身 +1 · 句式 +2 · 提问 +2 ｜ 课后：完赛 +2 · 重拍 +2 · 语法 +3';
       }
     }
   }
@@ -1675,21 +1673,49 @@
     }
   }
 
+  function syncMoodBadgeProgress() {
+    const el = $('moodBadge');
+    if (!el) return;
+    el.classList.remove('stage-1', 'stage-2', 'stage-3', 'stage-4');
+    if (state.currentStep === 4) {
+      const isConnecting = $('liveConnStatus') && $('liveConnStatus').classList.contains('connecting');
+      el.textContent = (state.isRunning || isConnecting) ? '📊 4/4 自动打分' : '🏆 4/4 自动打分完成';
+      el.classList.add('stage-4');
+      return;
+    }
+    if (!state.isRunning) {
+      el.textContent = '🎯 待开始 · 好句热身';
+      return;
+    }
+    if (isBenchmarkSession()) {
+      el.textContent = '📏 月考进行中';
+      el.classList.add('stage-2');
+      return;
+    }
+    if (state.mode === 'exam') {
+      el.textContent = '📝 模考进行中';
+      el.classList.add('stage-2');
+      return;
+    }
+    if (state.currentStep === 1) {
+      el.textContent = '🎯 1/4 好句热身';
+      el.classList.add('stage-1');
+    } else if (state.currentStep === 2) {
+      el.textContent = '💬 2/4 痛快畅聊';
+      el.classList.add('stage-2');
+    } else if (state.currentStep === 3) {
+      el.textContent = '🎬 3/4 预告片重拍';
+      el.classList.add('stage-3');
+    }
+  }
+
   function setAvatarMood(mood, text) {
     state.avatarMood = mood;
     const stage = $('companionStage');
     stage.classList.remove('mood-idle', 'mood-listening', 'mood-thinking', 'mood-speaking', 'mood-excited', 'mood-celebrate');
     stage.classList.add(`mood-${mood}`);
 
-    const labels = {
-      idle: '😊 准备出发',
-      listening: '👂 认真听你讲',
-      thinking: '🤔 思考回应中',
-      speaking: '🗣️ 教练说话中',
-      excited: '🤩 太棒啦！',
-      celebrate: '🏆 通关庆祝！',
-    };
-    $('moodBadge').textContent = labels[mood] || '😊 准备中';
+    syncMoodBadgeProgress();
     if (text) $('companionMoodText').textContent = text;
     updatePortraitLayer();
   }
@@ -3068,6 +3094,7 @@ ${modeBlock}
       if (s < state.currentStep) el.classList.add('done');
       else if (s === state.currentStep) el.classList.add('active');
     });
+    syncMoodBadgeProgress();
   }
 
   function updateLiveStageSignal(flash = false) {
@@ -3739,6 +3766,7 @@ ${modeBlock}
     $('manualReconnectBtn').classList.add('hidden');
     if ($('trialModeToggle')) $('trialModeToggle').disabled = false;
     applyFocusCollapseState();
+    syncMoodBadgeProgress();
   }
 
   // ---------------- Autosave, Finish & KET Scoring ----------------
@@ -3989,6 +4017,7 @@ ${modeBlock}
     spawnRewardParticles();
     playRewardChime();
     setConnStatus('idle', '本场已完成并归档');
+    syncMoodBadgeProgress();
     stampAndPushCloud();
   }
 
