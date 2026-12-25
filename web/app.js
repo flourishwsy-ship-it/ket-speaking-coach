@@ -193,6 +193,10 @@
       topicCuePearls: 0,
       longSentenceCount: 0,
       questionCount: 0,
+      warmupBonus: 0,
+      peekCount: 0,
+      peekPenalty: 0,
+      peekPenaltyAppliedLive: 0,
       trailerBonus: 0,
       finishBonus: 0,
       lastBoyTextNormalized: '',
@@ -982,6 +986,12 @@
     }
     if (peekBtn) {
       peekBtn.classList.toggle('hidden', !(state.isRunning && isBlindActive));
+      const used = (state.pearlStats && state.pearlStats.peekCount) || 0;
+      if (used > 3) {
+        peekBtn.textContent = `👀 偷看上一句 (${used}次·已扣1颗)`;
+      } else {
+        peekBtn.textContent = `👀 偷看上一句 (${used}/3)`;
+      }
     }
     if (toggleBtn) {
       toggleBtn.textContent = state.subtitleBlindMode ? '🙈 盲听中' : '👁️ 字幕已开';
@@ -993,7 +1003,7 @@
         banner.textContent = '🎬 预告片提词器已自动开启 · 跟着酷台词重拍一遍，再加 1 句自己的结尾！';
       } else if (state.isRunning && isBlindActive) {
         banner.classList.remove('hidden', 'teleprompter');
-        banner.textContent = '🎧 盲听练耳中 · 听不懂可先用英文问 AI，或点右上角「👀 偷看上一句」';
+        banner.textContent = '🎧 盲听练耳中 · 听不懂可先用英文问 AI，点「👀 偷看上一句」免费 3 次（超 3 次扣 1 颗珍珠）';
       } else {
         banner.classList.add('hidden');
         banner.classList.remove('teleprompter');
@@ -1010,6 +1020,25 @@
     if (!target) return;
     target.classList.add('peek-reveal');
     target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (state.isRunning && state.mode !== 'exam') {
+      state.pearlStats.peekCount = (state.pearlStats.peekCount || 0) + 1;
+      if (state.pearlStats.peekCount === 4 && !state.pearlStats.peekPenalty) {
+        state.pearlStats.peekPenalty = 1;
+        if (state.diamondCount > 0) {
+          state.diamondCount -= 1;
+          state.pearlStats.peekPenaltyAppliedLive = 1;
+          updatePearlProgressUI();
+        }
+        const callout = $('coachCallout');
+        if (callout) {
+          callout.textContent = '👀 偷看超 3 次 · 珍珠 -1';
+          callout.classList.remove('hidden');
+          setTimeout(() => callout.classList.add('hidden'), 2600);
+        }
+        appendTranscript('system', '👀 本场偷看字幕已超过 3 次（第 4 次），按规则扣除 1 颗珍珠。');
+      }
+      syncSubtitleBlindUI();
+    }
     if (state.subtitlePeekTimerId) {
       clearTimeout(state.subtitlePeekTimerId);
     }
@@ -1212,6 +1241,10 @@
       topicCuePearls: 0,
       longSentenceCount: 0,
       questionCount: 0,
+      warmupBonus: 0,
+      peekCount: 0,
+      peekPenalty: 0,
+      peekPenaltyAppliedLive: 0,
       trailerBonus: 0,
       finishBonus: 0,
       usedCorrectlyBonus: 0,
@@ -1283,7 +1316,7 @@
       }
     });
 
-    const targetTopicPearls = Math.min(1, Math.floor(state.pearlStats.topicCuesLit.size / 3));
+    const targetTopicPearls = Math.min(2, Math.floor(state.pearlStats.topicCuesLit.size / 2));
     const topicDelta = Math.max(0, targetTopicPearls - state.pearlStats.topicCuePearls);
     if (topicDelta > 0) {
       state.pearlStats.topicCuePearls = targetTopicPearls;
@@ -1294,7 +1327,7 @@
       renderEchoAndScaffold();
     }
     if (topicDelta > 0) {
-      awardPearl('💎 连接词连亮 3 个！+1', topicDelta);
+      awardPearl('💎 连接词连亮 2 个！+1', topicDelta);
     }
   }
 
@@ -1306,7 +1339,7 @@
 
     const words = text.match(/[a-zA-Z]+(?:'[a-zA-Z]+)?/g) || [];
     const hasQuestion = /\?|\b(what about you|how about you|do you|are you|have you|would you|which one do you|can you|why do|what does|right\?)\b/i.test(text);
-    if (state.mode !== 'exam' && words.length >= 3 && hasQuestion && state.pearlStats.questionCount < 1) {
+    if (state.mode !== 'exam' && words.length >= 3 && hasQuestion && state.pearlStats.questionCount < 2) {
       state.pearlStats.questionCount += 1;
       awardPearl('💬 主动提问超棒！+1', 1);
     }
@@ -2835,6 +2868,10 @@ ${modeBlock}
     syncActiveSessionBar();
     updateLiveStageSignal(true);
     appendTranscript('system', reasonText || '✅ 旧错通关完成，已进入 Step 2 主题实战！');
+    if (state.mode !== 'exam' && !state.pearlStats.warmupBonus) {
+      state.pearlStats.warmupBonus = 1;
+      awardPearl('🎯 好句热身过关！+1', 1);
+    }
     if (notifyAi) {
       sendQuietStageTransition(getEffectiveTopicContext().step2TransitionPrompt);
     }
@@ -3765,36 +3802,36 @@ ${modeBlock}
     await applyLedgerUpdates(evaluation.ledgerUpdates);
 
     // Compute & persist end-of-session pearl rewards using locked session snapshot
-    const finishBonus = boyLines.length >= 3 ? 1 : 0;
+    const finishBonus = boyLines.length >= 3 ? 2 : 0;
     const step3BoyLines = state.step3Triggered
       ? state.transcript.slice(state.step3StartTranscriptIndex).filter((m) => m.role === 'boy')
       : [];
-    const trailerBonus = (state.mode !== 'exam' && state.step3Triggered && step3BoyLines.length >= 1) ? 1 : 0;
+    const trailerBonus = (state.mode !== 'exam' && state.step3Triggered && step3BoyLines.length >= 1) ? 2 : 0;
     const targetUsedTotal = (evaluation.ledgerUpdates?.targetEvaluations || [])
       .reduce((acc, ev) => acc + (Number(ev.usedCorrectlyCount) || 0), 0);
     const selfCorrCount = Math.max(0, Number(evaluation.selfCorrectedCount) || 0);
     const grammarPoints = targetUsedTotal * 1.0 + selfCorrCount * 0.5;
-    const usedCorrectlyBonus = grammarPoints >= 1 ? Math.min(3, Math.ceil(grammarPoints / 2)) : 0;
+    const usedCorrectlyBonus = Math.min(3, Math.floor(grammarPoints));
     const selfCorrectedBonus = 0;
-    const endBonus = finishBonus + trailerBonus + usedCorrectlyBonus;
-    if (endBonus > 0) {
-      snapPearlStats.finishBonus = finishBonus;
-      snapPearlStats.trailerBonus = trailerBonus;
-      snapPearlStats.usedCorrectlyBonus = usedCorrectlyBonus;
-      snapPearlStats.selfCorrectedBonus = selfCorrectedBonus;
-      snapPearlStats.selfCorrectedExamples = Array.isArray(evaluation.selfCorrectedExamples) ? evaluation.selfCorrectedExamples : [];
-      if (state.sessionId === snapSessionId) {
-        state.pearlStats.finishBonus = finishBonus;
-        state.pearlStats.trailerBonus = trailerBonus;
-        state.pearlStats.usedCorrectlyBonus = usedCorrectlyBonus;
-        state.pearlStats.selfCorrectedBonus = selfCorrectedBonus;
-        state.diamondCount = snapDiamondCount + endBonus;
-        updatePearlProgressUI();
-      }
+    const unappliedPeekPenalty = Math.max(0, (snapPearlStats.peekPenalty || 0) - (snapPearlStats.peekPenaltyAppliedLive || 0));
+    const endBonus = finishBonus + trailerBonus + usedCorrectlyBonus - unappliedPeekPenalty;
+    const finalPearls = Math.max(0, snapDiamondCount + endBonus);
+    snapPearlStats.finishBonus = finishBonus;
+    snapPearlStats.trailerBonus = trailerBonus;
+    snapPearlStats.usedCorrectlyBonus = usedCorrectlyBonus;
+    snapPearlStats.selfCorrectedBonus = selfCorrectedBonus;
+    snapPearlStats.selfCorrectedExamples = Array.isArray(evaluation.selfCorrectedExamples) ? evaluation.selfCorrectedExamples : [];
+    if (state.sessionId === snapSessionId) {
+      state.pearlStats.finishBonus = finishBonus;
+      state.pearlStats.trailerBonus = trailerBonus;
+      state.pearlStats.usedCorrectlyBonus = usedCorrectlyBonus;
+      state.pearlStats.selfCorrectedBonus = selfCorrectedBonus;
+      state.diamondCount = finalPearls;
+      updatePearlProgressUI();
     }
     const rewardsSummary = await recordSessionPearls(evaluation.cambridgeScale, {
       sessionId: snapSessionId,
-      diamondCount: snapDiamondCount + endBonus,
+      diamondCount: finalPearls,
       pearlStats: snapPearlStats,
       topicTitle: snapTopicTitle,
       characterId: snapCharacterId,
@@ -5073,12 +5110,14 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
     const sid = (snap && snap.sessionId) || state.sessionId;
     const topicTitle = (snap && snap.topicTitle) || getEffectiveTopicContext().displayTitle;
     const parts = [];
-    if (s.echoIdsLit.size > 0) parts.push(`热身通关 +${s.echoIdsLit.size}`);
+    if (s.warmupBonus > 0) parts.push(`热身通关 +${s.warmupBonus}`);
+    else if (s.echoIdsLit && s.echoIdsLit.size > 0) parts.push(`热身通关 +${s.echoIdsLit.size}`);
     if (s.topicCuePearls > 0) parts.push(`连接词 +${s.topicCuePearls}`);
     if (s.questionCount > 0) parts.push(`主动提问 +${s.questionCount}`);
     if (s.trailerBonus > 0) parts.push(`预告片重拍 +${s.trailerBonus}`);
     if (s.usedCorrectlyBonus > 0) parts.push(`语法清晰 +${s.usedCorrectlyBonus}`);
     if (s.finishBonus > 0) parts.push(`完赛 +${s.finishBonus}`);
+    if (s.peekPenalty > 0) parts.push(`偷看超3次 -${s.peekPenalty}`);
     const breakdownText = parts.join(' ｜ ') || '基础参与';
 
     const today = todayYMD();
