@@ -217,6 +217,7 @@
     litCues: new Set(),
     activeEchoTargets: [],
     activeCueList: [],
+    activeCueItems: [],
     selectedHistoryId: '',
 
     // Wheel modal & inline wheel state
@@ -1027,8 +1028,8 @@
         if (state.diamondCount > 0) {
           state.diamondCount -= 1;
           state.pearlStats.peekPenaltyAppliedLive = 1;
-          updatePearlProgressUI();
         }
+        updatePearlProgressUI();
         const callout = $('coachCallout');
         if (callout) {
           callout.textContent = '👀 偷看超 3 次 · 珍珠 -1';
@@ -1220,16 +1221,124 @@
         </div>`;
     }
 
-    state.activeCueList = Array.from(cues);
-    renderTargetBubbles(state.activeCueList);
+    const cueItems = buildTargetCueItems();
+    state.activeCueItems = cueItems;
+    state.activeCueList = cueItems.map((x) => x.label);
+    renderTargetBubbles(cueItems);
     renderCustomTopicBanner();
   }
 
-  function renderTargetBubbles(cues) {
+  function buildTargetCueItems() {
+    if (isBenchmarkSession()) return [];
+    const labelById = {
+      comparative_superlative: '...er / more ... than',
+      past_tense_consistency: "过去时 went / was / didn't",
+      so_that_purpose: 'so that + 主语',
+      let_base_verb: 'let + 人/物 + 动词原形',
+      although_no_but: 'although (不加 but)',
+      modal_base_verb: 'can / will / might + 原形',
+      stay_vs_still: 'stay calm / stay + 地点',
+      relative_clause_that: 'something that / who',
+    };
+    const active = state.ledger.filter((item) => item.status !== 'mastered');
+    const rank = { P0: 0, P1: 1, P2: 2 };
+    active.sort((a, b) => (rank[a.priority] ?? 9) - (rank[b.priority] ?? 9) || (b.occurrences || 0) - (a.occurrences || 0));
+
+    const items = [];
+    const usedIds = new Set();
+    for (const entry of active) {
+      if (items.length >= 3) break;
+      if (!entry || !entry.id || usedIds.has(entry.id)) continue;
+      usedIds.add(entry.id);
+      items.push({
+        id: entry.id,
+        label: labelById[entry.id] || entry.targetCue || entry.title,
+        cue: entry.targetCue || '',
+        tier: 'focus',
+        countsForTopicPearl: true,
+      });
+    }
+    const fallbackFocus = ['comparative_superlative', 'past_tense_consistency', 'so_that_purpose'];
+    for (const fid of fallbackFocus) {
+      if (items.length >= 3) break;
+      if (usedIds.has(fid)) continue;
+      usedIds.add(fid);
+      items.push({
+        id: fid,
+        label: labelById[fid],
+        cue: '',
+        tier: 'focus',
+        countsForTopicPearl: true,
+      });
+    }
+    items.push({
+      id: 'expr_ask_question',
+      label: '提问 What does... / Do you...?',
+      cue: '',
+      tier: 'expr',
+      countsForTopicPearl: false,
+    });
+    items.push({
+      id: 'expr_example_opinion',
+      label: 'for example / in my opinion',
+      cue: '',
+      tier: 'expr',
+      countsForTopicPearl: true,
+    });
+    return items.slice(0, 6);
+  }
+
+  function matchesCueItem(text, item) {
+    if (!text || !item) return false;
+    const id = item.id || '';
+    const hint = detectStep2CoachingHint(text);
+    if (id === 'comparative_superlative') {
+      return /\b(\w+er|better|worse|more\s+[a-z]{4,})\s+than\b/i.test(text) && (!hint || hint.id !== 'comparative_superlative');
+    }
+    if (id === 'past_tense_consistency') {
+      return /\b(went|was|were|saw|had|made|came|threw|took|got|sank|died|stopped|attacked|felt|said|told|found|did|didn't)\b/i.test(text);
+    }
+    if (id === 'so_that_purpose') {
+      return /\bso\s+that\s+(?:i|you|we|they|he|she|it|the\s+\w+|people|my|our|his|her|their|everyone|nobody)\b/i.test(text);
+    }
+    if (id === 'let_base_verb') {
+      return /\blet\s+(?:\w+\s+){1,2}(?!to\b|is\b|are\b|was\b|were\b|didn't\b|doesn't\b|don't\b)[a-z]{2,}\b/i.test(text)
+        && (!hint || (hint.id !== 'let_base_verb' && hint.id !== 'redundant_is_verb'));
+    }
+    if (id === 'although_no_but') {
+      return /\balthough\b/i.test(text) && !/\balthough\b[^.!?]*\bbut\b/i.test(text);
+    }
+    if (id === 'modal_base_verb') {
+      return /\b(can|can't|cannot|will|won't|might|would|should)\s+[a-z]{2,}\b/i.test(text)
+        && (!hint || (hint.id !== 'modal_base_verb' && hint.id !== 'redundant_is_verb'));
+    }
+    if (id === 'stay_vs_still') {
+      return /\bstay\s+(?:calm|safe|at|in|on|home|here|there|underwater|warm|cool|healthy|together)\b/i.test(text);
+    }
+    if (id === 'relative_clause_that') {
+      return /\b(?:something|someone|somebody|people|person|hero|thing|place|movie|game)\s+(?:that|who)\s+[a-z]+/i.test(text);
+    }
+    if (id === 'expr_ask_question') {
+      const words = text.match(/[a-zA-Z]+(?:'[a-zA-Z]+)?/g) || [];
+      return words.length >= 3 && /\?|\b(what about you|how about you|do you|are you|have you|would you|which one do you|can you|why do|what does|right\?)\b/i.test(text);
+    }
+    if (id === 'expr_example_opinion') {
+      return /\b(for example|for instance|in my opinion|actually)\b/i.test(text);
+    }
+    return matchesCueText(text.toLowerCase(), item.cue || item.label) && (!hint || hint.id !== id);
+  }
+
+  function renderTargetBubbles(items) {
     const box = $('targetBubbles');
-    box.innerHTML = cues.map((cue) => {
-      const lit = state.litCues.has(cue.toLowerCase());
-      return `<span class="cue-bubble ${lit ? 'lit' : ''}" data-cue="${escapeHtml(cue)}">${lit ? '💎 ' : ''}${escapeHtml(cue)}</span>`;
+    if (!box) return;
+    box.innerHTML = (items || []).map((raw) => {
+      const item = typeof raw === 'string'
+        ? { id: raw.toLowerCase(), label: raw, tier: 'expr' }
+        : raw;
+      const lit = state.litCues.has(String(item.id || item.label).toLowerCase());
+      const cls = `cue-bubble${item.tier === 'focus' ? ' focus-pattern' : ''}${lit ? ' lit' : ''}`;
+      const prefix = lit ? '💎 ' : (item.tier === 'focus' ? '⭐ ' : '');
+      return `<span class="${cls}" data-cue="${escapeHtml(item.label)}">${prefix}${escapeHtml(item.label)}</span>`;
     }).join('');
   }
 
@@ -1259,16 +1368,37 @@
     const ch = getEffectiveCharacter();
     const count = state.diamondCount;
     if ($('diamondCount')) $('diamondCount').textContent = String(count);
-    const pct = Math.min(100, Math.round((count / 5) * 100));
+    const pct = Math.min(100, Math.round((count / 10) * 100));
     if ($('pearlProgressFill')) $('pearlProgressFill').style.width = `${pct}%`;
     if ($('pearlProgressLabel')) {
       const unitName = ch.id === 'enderman' ? '末影珍珠' : (ch.id === 'nailong' ? '奶龙星星' : '能量徽章');
-      $('pearlProgressLabel').textContent = count >= 5
-        ? `${ch.rewardIcon} 本场${unitName}：${count} 颗（已满 5 颗！继续多拿多转！）`
-        : `${ch.rewardIcon} 本场${unitName}：${count} / 5（集满 5 颗点亮宝箱）`;
+      $('pearlProgressLabel').textContent = count >= 8
+        ? `${ch.rewardIcon} 本场实时获得 ${unitName}：${count} 颗（🎉 已达标！继续冲刺！）`
+        : `${ch.rewardIcon} 本场实时获得 ${unitName}：${count} 颗 / 目标 8–10 颗`;
     }
     if ($('pearlGoalBadge')) {
-      $('pearlGoalBadge').textContent = count > 0 ? `已解锁 ${count} 次课后转盘` : '课后转盘蓄力中';
+      $('pearlGoalBadge').textContent = count > 0 ? `已解锁 ${count} 次转盘` : '待解锁转盘';
+    }
+    const bd = $('pearlLiveBreakdown');
+    if (bd) {
+      const s = state.pearlStats || {};
+      const parts = [];
+      if (s.warmupBonus > 0) parts.push(`热身 +${s.warmupBonus}`);
+      if (s.topicCuePearls > 0) parts.push(`句式点亮 +${s.topicCuePearls}`);
+      if (s.questionCount > 0) parts.push(`主动提问 +${s.questionCount}`);
+      if (s.trailerBonus > 0) parts.push(`预告片重拍 +${s.trailerBonus}`);
+      if (s.usedCorrectlyBonus > 0) parts.push(`语法清晰 +${s.usedCorrectlyBonus}`);
+      if (s.finishBonus > 0) parts.push(`完赛 +${s.finishBonus}`);
+      if (s.peekPenalty > 0) parts.push(`偷看超3次 -${s.peekPenalty}`);
+      if (state.isRunning) {
+        bd.textContent = parts.length
+          ? `已得：${parts.join(' · ')} ｜ 课后补发完赛/重拍/语法清晰奖`
+          : '盘中实时累计：热身 +1 · 句式每亮 2 个 +1 · 提问 +1（课后补发完赛/重拍/语法奖）';
+      } else if (parts.length) {
+        bd.textContent = `本场实时明细：${parts.join(' · ')}`;
+      } else {
+        bd.textContent = '盘中实时计分：热身 +1 · 句式点亮 +2 · 提问 +2 ｜ 课后结算：完赛 +2 · 重拍 +2 · 语法清晰 +3';
+      }
     }
   }
 
@@ -1299,18 +1429,15 @@
 
   function detectCuesInText(text) {
     if (!text) return;
-    const lower = text.toLowerCase();
     let changed = false;
 
-    // Check topic scaffold cues (visual lighting + at most 1 pearl per 3 cues)
-    state.activeCueList.forEach((cue) => {
-      const key = cue.toLowerCase();
+    (state.activeCueItems || []).forEach((item) => {
+      const key = String(item.id || item.label).toLowerCase();
       if (state.litCues.has(key)) return;
-      if (matchesCueText(lower, key)) {
+      if (matchesCueItem(text, item)) {
         state.litCues.add(key);
         changed = true;
-        const isEchoCue = state.activeEchoTargets.some((e) => e.targetCue.toLowerCase() === key);
-        if (!isEchoCue) {
+        if (item.countsForTopicPearl) {
           state.pearlStats.topicCuesLit.add(key);
         }
       }
@@ -1323,11 +1450,11 @@
     }
 
     if (changed) {
-      renderTargetBubbles(state.activeCueList);
+      renderTargetBubbles(state.activeCueItems);
       renderEchoAndScaffold();
     }
     if (topicDelta > 0) {
-      awardPearl('💎 连接词连亮 2 个！+1', topicDelta);
+      awardPearl('💎 重点句式连亮 2 个！+1', topicDelta);
     }
   }
 
