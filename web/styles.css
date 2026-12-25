@@ -306,7 +306,7 @@ select, input[type="text"], input[type="password"] {
 /* Workspace */
 .workspace-grid {
   display: grid;
-  grid-template-columns: minmax(340px, 0.90fr) minmax(0, 1.30fr);
+  grid-template-columns: minmax(420px, 1.35fr) minmax(300px, 0.85fr);
   gap: 14px;
   align-items: start;
 }
@@ -485,7 +485,7 @@ select, input[type="text"], input[type="password"] {
 
 /* Transcript */
 .transcript-box {
-  height: clamp(235px, 37vh, 360px);
+  height: clamp(185px, 27vh, 260px);
   overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -858,8 +858,8 @@ select, input[type="text"], input[type="password"] {
 /* Center 1:1 Portrait Stage */
 .portrait-stage {
   position: relative;
-  width: min(100%, clamp(168px, 24vh, 228px));
-  max-width: 228px;
+  width: min(100%, clamp(240px, 33vh, 320px));
+  max-width: 320px;
   aspect-ratio: 1 / 1;
   margin: 0 auto;
   border-radius: 20px;
