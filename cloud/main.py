@@ -534,29 +534,41 @@ async def api_save_audio(request: Request, filename: str = ""):
     return JSONResponse(result)
 
 
-@app.get("/audio/{filename}")
-async def api_get_audio(request: Request, filename: str, download: int = 0):
-    user = require_user(request)
+async def _resolve_audio_path(user_ns: str, filename: str) -> Path | None:
     if "/" in filename or "\\" in filename or ".." in filename or not SAFE_AUDIO_RE.match(filename):
-        raise HTTPException(status_code=400, detail="invalid audio name")
+        return None
     safe_name = Path(filename).name
     candidates = [safe_name]
     if safe_name.lower().endswith((".wav", ".m4a", ".webm", ".ogg")):
         candidates.append(f"{Path(safe_name).stem}.mp3")
 
-    target = None
     bucket = get_gcs_bucket()
     for cand in candidates:
         cand_path = TMP_AUDIO_DIR / cand
         if cand_path.is_file():
-            target = cand_path
-            break
+            return cand_path
         if bucket is not None:
-            found = await asyncio.to_thread(_gcs_download_if_exists, bucket, f"{user['ns']}/{cand}", cand_path)
-            if found:
-                target = cand_path
-                break
+            found = await asyncio.to_thread(_gcs_download_if_exists, bucket, f"{user_ns}/{cand}", cand_path)
+            if found and cand_path.is_file():
+                return cand_path
+    return None
 
+
+@app.get("/api/audio-exists")
+async def api_audio_exists(request: Request, filename: str = ""):
+    user = require_user(request)
+    if not SAFE_AUDIO_RE.match(filename):
+        raise HTTPException(status_code=400, detail="invalid filename")
+    target = await _resolve_audio_path(user["ns"], filename)
+    return JSONResponse({"ok": True, "exists": bool(target), "audioFile": target.name if target else ""})
+
+
+@app.get("/audio/{filename}")
+async def api_get_audio(request: Request, filename: str, download: int = 0):
+    user = require_user(request)
+    if "/" in filename or "\\" in filename or ".." in filename or not SAFE_AUDIO_RE.match(filename):
+        raise HTTPException(status_code=400, detail="invalid audio name")
+    target = await _resolve_audio_path(user["ns"], filename)
     if target is None or not target.is_file():
         raise HTTPException(status_code=404, detail="audio not found")
     mime_map = {
@@ -587,7 +599,7 @@ async def api_gemini_models(request: Request):
 
 @app.post("/api/gemini/generate")
 async def api_gemini_generate(request: Request):
-    require_user(request)
+    user = require_user(request)
     if not GEMINI_API_KEY:
         raise HTTPException(status_code=500, detail="Missing server API key")
     data = await request.json()
@@ -595,6 +607,36 @@ async def api_gemini_generate(request: Request):
     body = (data or {}).get("body")
     if not SAFE_MODEL_RE.match(model_name) or not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="Invalid generate payload")
+
+    audio_file = str((data or {}).get("audioFile") or "").strip()
+    if audio_file:
+        if not SAFE_AUDIO_RE.match(audio_file):
+            raise HTTPException(status_code=400, detail="Invalid audioFile")
+        target = await _resolve_audio_path(user["ns"], audio_file)
+        if target is None or not target.is_file():
+            raise HTTPException(status_code=404, detail="audioFile not found")
+        raw_audio = await asyncio.to_thread(target.read_bytes)
+        if len(raw_audio) < 100:
+            raise HTTPException(status_code=400, detail="audioFile empty")
+        if len(raw_audio) > 15 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="audio too large for inline scoring")
+        mime_map = {
+            ".mp3": "audio/mpeg",
+            ".wav": "audio/wav",
+            ".webm": "audio/webm",
+            ".ogg": "audio/ogg",
+            ".m4a": "audio/mp4",
+        }
+        ctype = mime_map.get(target.suffix.lower(), "audio/mpeg")
+        contents = body.get("contents")
+        if isinstance(contents, list) and contents and isinstance(contents[0], dict) and isinstance(contents[0].get("parts"), list):
+            contents[0]["parts"].append({
+                "inlineData": {
+                    "mimeType": ctype,
+                    "data": base64.b64encode(raw_audio).decode("ascii"),
+                }
+            })
+
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
     async with httpx.AsyncClient(timeout=120.0) as client:
         r = await client.post(url, params={"key": GEMINI_API_KEY}, json=body)

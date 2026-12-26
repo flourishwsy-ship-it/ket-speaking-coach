@@ -214,6 +214,13 @@
     recordedChunks: [],
     mixedRecordedChunks: [],
     scoringUserChunks: [],
+    mediaRecorder: null,
+    compressedRecordedBlobs: [],
+    compressedAudioMime: '',
+    mixRecDest: null,
+    mixMicSource: null,
+    mixMicGain: null,
+    mixAiGain: null,
     aiMixQueue: [],
     aiMixQueueOffset: 0,
     hangoverChunks: 0,
@@ -1965,9 +1972,9 @@
       step1FlowBlock = `   - Step 1 (2-minute This-or-That Picture PK Warm-up — NO negative/wrong examples):
 ${echoListText}
      * STRICT STEP 1 PROCEDURE (Mode B):
-       1) Greet ${childEn} warmly. Pick ONE quick A-vs-B pair from the 5 picture cards on screen and ask him to compare them in 1-2 short sentences (using "...er / more ... than").
-       2) VERIFY HIS GRAMMAR: If he slips (e.g., "more than safer"), NEVER praise it as right — do a crisp 5-second positive binary check ("Quick check: 'safer than' or 'more than safer'?") and let him say it cleanly.
-       3) Do a second quick A-vs-B pair, then jump straight into Step 2!`;
+       1) Greet ${childEn} warmly. Pick ONE quick A-vs-B pair STRICTLY from the 5 picture cards on screen and ask him for 1-2 short sentences ONLY ("Quick round! Tell me in 1-2 short sentences: which is better, A or B?").
+       2) VERIFY HIS GRAMMAR (STOP-AND-WAIT): If he slips (e.g., "get more healthier", "more better", "more than safer"), NEVER praise it as right — ask ONLY a 5-second positive binary check ("Quick check: 'get healthier' or 'get more healthier'?") and STOP IMMEDIATELY. Do NOT ask the next topic question in the same turn — WAIT for his clean repair first!
+       3) Once he says it cleanly, do a second quick A-vs-B pair from the cards, then jump straight into Step 2!`;
     } else {
       step1FlowBlock = `   - Step 1 (1-minute Positive Grammar Warm-up — NO negative/wrong examples):
 ${echoListText}${lastHi ? `\n   Yesterday's Highlight Line: "${lastHi}"` : ''}
@@ -1999,7 +2006,9 @@ Act as a friendly 9-year-old exam partner taking Cambridge KET Part 2 with him.
 Topic: ${topic ? topic.title : 'Discussion'}${customExtra ? ` | Custom focus: ${customExtra}` : ''}
 5 Picture Options on screen: ${cardsDesc}
 Partner prompt: ${topic ? topic.partnerPrompt : ''}
-${customOverrideBlock}PING-PONG RULE: Keep EVERY turn strictly 2 short opinion sentences + 1 crisp question back ("What about you?", "Which one is better?", "Do you agree?"). Aim for 12-15 lively turns across the 5 pictures, leave space for him to ask YOU questions, and follow: ${(topic && topic.examinerFollowUps ? topic.examinerFollowUps : []).join(' / ')} until a [System Stage Update].`;
+${customOverrideBlock}PING-PONG RULE (STRICT): Keep EVERY turn to 1 warm reaction + 1 short opinion + 1 crisp question back (max 2-3 short sentences total). Aim for 12-15 brisk turns.
+5-PICTURE COVERAGE & NO REPEATS: Walk through ALL 5 picture cards on screen one by one. NEVER repeat a question you already asked (e.g., never ask "Which is the healthiest?" or "friends or alone?" twice). If ${childEn} drifts off into long unrelated trivia for more than 1 turn, warmly acknowledge it in 1 sentence and steer back to the next uncovered picture card.
+PARTNER TURN-TAKING: At least TWICE during Step 2, explicitly invite him to ask YOU a question (e.g., "Your turn to ask me one question about these pictures!"). Follow: ${(topic && topic.examinerFollowUps ? topic.examinerFollowUps : []).join(' / ')} until a [System Stage Update].`;
     } else if (state.mode === 'modeC') {
       modeBlock = `Mode C (KET Part 1 & Impact 1 Sync):
 Topic: ${topic ? topic.title : 'Everyday KET'}${customExtra ? ` | Custom focus: ${customExtra}` : ''}
@@ -2020,7 +2029,7 @@ Part 2 follow-ups: ${(topic && topic.part2FollowUps ? topic.part2FollowUps : [])
       : `4. STORY-FIRST REACTION + LIVE-AUDIO LISTENING + 5-SECOND BINARY CHECK (STEP 2):
    - ALWAYS react warmly to his actual story first (NEVER open with empty generic praise like "I totally agree!" or "Awesome!"), and model natural A2+-B1 English in 2-3 vivid sentences.
    - LISTEN DIRECTLY TO HIS LIVE VOICE AUDIO (do NOT rely only on text): catch spoken grammar slips like "water will came in", "can't found", past-tense slips, as well as word-order errors ("more than safer", "rather more than", "lifeboats more", "is might destroyed", "let them to go", "has not no").
-   - When he makes a clear error, react warmly to his story first, then do ONE 5-second positive binary check (e.g., "Quick check: 'water will come in' or 'water will came in'?" or "'safer than' or 'more than safer'?") and WAIT. Never parrot his wrong sentence as confirmation.
+   - When he makes a clear error, react warmly to his story first, then ask ONLY ONE 5-second positive binary check (e.g., "Quick check: 'hiking is better than' or 'hiking is more better than'?") and STOP IMMEDIATELY. NEVER attach a new topic or follow-up question in the same turn — WAIT silently for his repair! Never parrot his wrong sentence as confirmation.
    - VERIFY BEFORE PRAISING: Listen carefully to what ${childEn} ACTUALLY says on his repair attempt. NEVER praise a wrong repair or fabricate praise for a sentence he did not say!
    - Guardrail: After one correction finishes, have at least 1 normal warm chat turn before starting another unrelated correction.`;
 
@@ -2157,6 +2166,13 @@ ${modeBlock}
     state.recordedChunks = [];
     state.mixedRecordedChunks = [];
     state.scoringUserChunks = [];
+    state.mediaRecorder = null;
+    state.compressedRecordedBlobs = [];
+    state.compressedAudioMime = '';
+    state.mixRecDest = null;
+    state.mixMicSource = null;
+    state.mixMicGain = null;
+    state.mixAiGain = null;
     state.aiMixQueue = [];
     state.aiMixQueueOffset = 0;
     state.hangoverChunks = 0;
@@ -2490,6 +2506,37 @@ ${modeBlock}
     state.playAnalyserBuf = new Uint8Array(state.playAnalyser.frequencyBinCount);
     state.playAnalyser.connect(state.playCtx.destination);
     state.nextPlayTime = state.playCtx.currentTime;
+
+    try {
+      state.mixRecDest = state.playCtx.createMediaStreamDestination();
+      state.mixMicSource = state.playCtx.createMediaStreamSource(state.micStream);
+      state.mixMicGain = state.playCtx.createGain();
+      state.mixMicGain.gain.value = state.isMuted ? 0 : 1;
+      state.mixAiGain = state.playCtx.createGain();
+      state.mixAiGain.gain.value = 0.85;
+      state.mixMicSource.connect(state.mixMicGain);
+      state.mixMicGain.connect(state.mixRecDest);
+      state.playAnalyser.connect(state.mixAiGain);
+      state.mixAiGain.connect(state.mixRecDest);
+      if (typeof MediaRecorder !== 'undefined') {
+        const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+        const mime = (typeof MediaRecorder.isTypeSupported === 'function')
+          ? candidates.find((m) => MediaRecorder.isTypeSupported(m))
+          : '';
+        const mr = new MediaRecorder(
+          state.mixRecDest.stream,
+          mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 }
+        );
+        state.compressedAudioMime = mr.mimeType || mime || 'audio/webm';
+        mr.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) state.compressedRecordedBlobs.push(e.data);
+        };
+        mr.start(2000);
+        state.mediaRecorder = mr;
+      }
+    } catch (recErr) {
+      console.warn('MediaRecorder init fallback to WAV:', recErr);
+    }
   }
 
   function closeActiveWebSocket(code, reason) {
@@ -2875,23 +2922,26 @@ ${modeBlock}
         const childEn = state.config.childEnglishName || 'Lucus';
         if (state.mode === 'modeB') {
           if (hit && state.step1BoyTurns < 3 && state.ws && state.ws.readyState === WebSocket.OPEN && state.setupDone) {
+            state.awaitingRepairVerify = true;
             safeSendClientContent(state.ws, {
               clientContent: {
                 turns: [{
                   role: 'user',
                   parts: [{
-                    text: `[Coach Silent Note — do NOT speak yet]: In Mode B PK Warm-up, ${childEn} slipped on (${hit.hint}). Do NOT praise as right! Do a 5-second positive binary check and let him say it cleanly.`,
+                    text: `[Coach Silent Note — do NOT speak yet]: In Mode B PK Warm-up, ${childEn} slipped on (${hit.hint}). Do NOT praise as right! Ask ONLY a 5-second positive binary check and STOP immediately (do NOT ask the next question in the same turn) so he can say it cleanly.`,
                   }],
                 }],
                 turnComplete: false,
               },
             });
           } else if (!hit && boyWords >= 4) {
+            state.awaitingRepairVerify = false;
             state.step1CleanTurns += 1;
             if (state.step1CleanTurns >= 2) {
               maybeAdvanceToStep2('⚡ 快问 PK 过关！进入 7.5 分钟五图乒乓对打！', true, { awardWarmup: true });
             }
           } else if (state.step1BoyTurns >= 3) {
+            state.awaitingRepairVerify = false;
             maybeAdvanceToStep2('🏓 热身结束，进入五图乒乓对打！', true, { awardWarmup: state.step1CleanTurns >= 1 });
           }
         } else {
@@ -2957,7 +3007,7 @@ ${modeBlock}
               const remStr = formatTimeMMSS(Math.max(0, getSessionTargetSec() - state.elapsedSec));
               const focusCue = state.activeEchoTargets[0]?.targetCue || 'comparative/past tense';
               const modeRule = state.mode === 'modeB'
-                ? 'Mode B Ping-Pong: keep 2 short opinion sentences + 1 quick question back across the 5 pictures.'
+                ? 'Mode B Ping-Pong: cover the remaining uncovered picture cards, NEVER repeat an already-asked question, keep turns to 2 short sentences + 1 crisp question, and invite him to ask YOU a question if he has not asked one recently.'
                 : 'Mode A Little Expert: end with ONE concrete A-or-B, in-the-moment dialogue, or single-feeling question (NO broad why/encyclopedic prompt); listen on live audio for spoken tense/modal slips.';
               safeSendClientContent(state.ws, {
                 clientContent: {
@@ -3064,6 +3114,10 @@ ${modeBlock}
     if (!state.isRunning) return;
     if (!state.isPaused) {
       state.isPaused = true;
+      if (state.mixMicGain) state.mixMicGain.gain.value = 0;
+      if (state.mediaRecorder && state.mediaRecorder.state === 'recording') {
+        try { state.mediaRecorder.pause(); } catch {}
+      }
       commitPendingTurns();
       flushIdbAudioChunks();
       flushPlayback();
@@ -3088,6 +3142,10 @@ ${modeBlock}
       syncActiveSessionBar();
     } else {
       state.isPaused = false;
+      if (state.mixMicGain) state.mixMicGain.gain.value = state.isMuted ? 0 : 1;
+      if (state.mediaRecorder && state.mediaRecorder.state === 'paused') {
+        try { state.mediaRecorder.resume(); } catch {}
+      }
       state.reconnectAttempts = 0;
       $('reconnectBanner').classList.remove('paused-mode');
       syncActiveSessionBar();
@@ -3097,6 +3155,9 @@ ${modeBlock}
 
   function toggleMute() {
     state.isMuted = !state.isMuted;
+    if (state.mixMicGain) {
+      state.mixMicGain.gain.value = (state.isMuted || state.isPaused) ? 0 : 1;
+    }
     $('muteBtn').textContent = state.isMuted ? '🎙️ 恢复麦克风' : '🔇 静音麦克风';
     syncActiveSessionBar();
   }
@@ -3117,10 +3178,26 @@ ${modeBlock}
       if ($('activeCountdown')) $('activeCountdown').textContent = formatted;
       updateLiveStageSignal(false);
 
-      if (state.mode === 'modeB' && state.elapsedSec === 120 && state.currentStep === 1 && !state.step2Entered) {
-        maybeAdvanceToStep2('🏓 2 分钟快问 PK 结束，进入五图乒乓对打！', true, { awardWarmup: state.step1CleanTurns >= 1 });
-      } else if (state.mode === 'modeA' && state.elapsedSec === 75 && state.currentStep === 1 && !state.step2Entered) {
-        maybeAdvanceToStep2('💬 进入 11 分钟小专家访谈！', true, { awardWarmup: false });
+      const boySpeakingNow = state.pendingUserText.trim().length > 0
+        || state.activeAudioSources.length > 0
+        || (Date.now() - state.lastSpeechMs < 2500);
+
+      if (state.mode === 'modeB' && state.elapsedSec >= 120 && state.currentStep === 1 && !state.step2Entered) {
+        if ((!state.awaitingRepairVerify && !boySpeakingNow) || state.elapsedSec >= 150) {
+          state.awaitingRepairVerify = false;
+          maybeAdvanceToStep2('🏓 2 分钟快问 PK 结束，进入五图乒乓对打！', true, {
+            awardWarmup: state.step1CleanTurns >= 1,
+            silentTransition: true,
+          });
+        }
+      } else if (state.mode === 'modeA' && state.elapsedSec >= 75 && state.currentStep === 1 && !state.step2Entered) {
+        if ((!state.awaitingRepairVerify && !boySpeakingNow) || state.elapsedSec >= 100) {
+          state.awaitingRepairVerify = false;
+          maybeAdvanceToStep2('💬 进入 11 分钟小专家访谈！', true, {
+            awardWarmup: false,
+            silentTransition: true,
+          });
+        }
       } else if (state.mode === 'modeB' && state.elapsedSec === 570 && !state.step3Triggered) {
         triggerStep3Review(false);
       } else if (state.mode !== 'exam' && state.elapsedSec === 690 && !state.step3WrapSent) {
@@ -3159,7 +3236,7 @@ ${modeBlock}
       awardPearl('🎯 热身通关！+1', 1);
     }
     if (notifyAi) {
-      sendQuietStageTransition(getEffectiveTopicContext().step2TransitionPrompt);
+      sendQuietStageTransition(getEffectiveTopicContext().step2TransitionPrompt, { silent: Boolean(opts.silentTransition) });
     }
   }
 
@@ -3819,6 +3896,42 @@ ${modeBlock}
     el.textContent = text;
   }
 
+  function stopCompressedRecorder() {
+    return new Promise((resolve) => {
+      const mr = state.mediaRecorder;
+      const buildBlob = () => {
+        if (!state.compressedRecordedBlobs || state.compressedRecordedBlobs.length === 0) return null;
+        const blob = new Blob(state.compressedRecordedBlobs, { type: state.compressedAudioMime || 'audio/webm' });
+        return blob.size > 1000 ? blob : null;
+      };
+      if (!mr || mr.state === 'inactive') {
+        resolve(buildBlob());
+        return;
+      }
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve(buildBlob());
+      };
+      const tid = setTimeout(done, 2000);
+      const prevOnStop = mr.onstop;
+      mr.onstop = () => {
+        clearTimeout(tid);
+        if (typeof prevOnStop === 'function') {
+          try { prevOnStop(); } catch {}
+        }
+        done();
+      };
+      try {
+        mr.stop();
+      } catch {
+        clearTimeout(tid);
+        done();
+      }
+    });
+  }
+
   function cleanupRuntime() {
     state.manualStopping = true;
     state.isRunning = false;
@@ -3857,6 +3970,27 @@ ${modeBlock}
     stopFinishCountdownReminder();
     flushPlayback();
     closeActiveWebSocket();
+    if (state.mediaRecorder) {
+      if (state.mediaRecorder.state !== 'inactive') {
+        try { state.mediaRecorder.stop(); } catch {}
+      }
+      state.mediaRecorder = null;
+    }
+    state.compressedRecordedBlobs = [];
+    state.compressedAudioMime = '';
+    if (state.mixMicSource) {
+      try { state.mixMicSource.disconnect(); } catch {}
+      state.mixMicSource = null;
+    }
+    if (state.mixMicGain) {
+      try { state.mixMicGain.disconnect(); } catch {}
+      state.mixMicGain = null;
+    }
+    if (state.mixAiGain) {
+      try { state.mixAiGain.disconnect(); } catch {}
+      state.mixAiGain = null;
+    }
+    state.mixRecDest = null;
     if (state.workletNode) {
       try { state.workletNode.disconnect(); } catch {}
       state.workletNode = null;
@@ -3957,6 +4091,7 @@ ${modeBlock}
     };
     const snapTopicTitle = getEffectiveTopicContext().displayTitle;
     const snapCharacterId = getEffectiveCharacter().id;
+    const compressedBlob = await stopCompressedRecorder();
     const mixedChunksCopy = state.mixedRecordedChunks.slice();
     const scoringChunksCopy = state.scoringUserChunks.slice();
     await flushIdbAudioChunks(snapSessionId);
@@ -3991,19 +4126,55 @@ ${modeBlock}
       console.error('build wav failed:', e);
     }
 
-    if (fullWavBlob && fullWavBlob.size > 100) {
-      const audioHeaders = { 'Content-Type': 'audio/wav' };
+    let uploadBlob = null;
+    let uploadMime = 'audio/wav';
+    let uploadFilename = `${snapSessionId}.wav`;
+    if (compressedBlob && compressedBlob.size > 1000) {
+      const mimeStr = String(compressedBlob.type || 'audio/webm');
+      const ext = /ogg/i.test(mimeStr) ? 'ogg' : (/mp4|m4a/i.test(mimeStr) ? 'm4a' : 'webm');
+      uploadBlob = compressedBlob;
+      uploadMime = mimeStr;
+      uploadFilename = `${snapSessionId}.${ext}`;
+    } else if (fullWavBlob && fullWavBlob.size > 100) {
+      uploadBlob = fullWavBlob;
+      uploadMime = 'audio/wav';
+      uploadFilename = `${snapSessionId}.wav`;
+    }
+
+    if (uploadBlob && uploadBlob.size > 100) {
+      const audioHeaders = { 'Content-Type': uploadMime };
       if (state.cloudMode && state.driveAccessToken && Date.now() < (state.driveTokenExpiresAt || 0)) {
         audioHeaders['X-Drive-Access-Token'] = state.driveAccessToken;
       }
       let lastUploadErr = null;
-      for (let attempt = 1; attempt <= 2; attempt++) {
+      const checkCloudAudioExists = async () => {
+        if (!state.cloudMode) return '';
         try {
-          const res = await fetchWithTimeout(`/api/save-audio?filename=${encodeURIComponent(snapSessionId + '.wav')}`, {
+          const chk = await fetchWithTimeout(`/api/audio-exists?filename=${encodeURIComponent(snapSessionId + '.mp3')}`, {}, 10000);
+          if (chk.ok) {
+            const chkData = await chk.json();
+            if (chkData && chkData.exists && chkData.audioFile) return chkData.audioFile;
+          }
+        } catch {}
+        return '';
+      };
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        if (attempt > 1) {
+          const existingFile = await checkCloudAudioExists();
+          if (existingFile) {
+            audioFile = existingFile;
+            state.lastFailedAudio = null;
+            deleteIdbAudio(snapSessionId).catch(() => {});
+            lastUploadErr = null;
+            break;
+          }
+        }
+        try {
+          const res = await fetchWithTimeout(`/api/save-audio?filename=${encodeURIComponent(uploadFilename)}`, {
             method: 'POST',
             headers: audioHeaders,
-            body: fullWavBlob,
-          }, 60000);
+            body: uploadBlob,
+          }, 150000);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const data = await res.json();
           if (data && data.audioFile) audioFile = data.audioFile;
@@ -4023,12 +4194,22 @@ ${modeBlock}
         }
       }
       if (lastUploadErr) {
+        const recoveredFile = await checkCloudAudioExists();
+        if (recoveredFile) {
+          audioFile = recoveredFile;
+          state.lastFailedAudio = null;
+          deleteIdbAudio(snapSessionId).catch(() => {});
+          lastUploadErr = null;
+        }
+      }
+      if (lastUploadErr) {
         audioUploadErr = lastUploadErr.message || '上传超时';
         console.error('save-audio failed/timeout:', lastUploadErr);
+        const backupBlob = (fullWavBlob && fullWavBlob.size > 100) ? fullWavBlob : uploadBlob;
         state.lastFailedAudio = {
           sessionId: snapSessionId,
-          blob: fullWavBlob,
-          filename: `${snapSessionId}.wav`,
+          blob: backupBlob,
+          filename: (fullWavBlob && fullWavBlob.size > 100) ? `${snapSessionId}.wav` : uploadFilename,
           error: audioUploadErr,
         };
         await refreshLocalAudioBackups();
@@ -4045,24 +4226,11 @@ ${modeBlock}
       return;
     }
 
-    let scoringAudioBlob = scoringWavBlob;
-    if ((!scoringAudioBlob || scoringAudioBlob.size > 14 * 1024 * 1024) && audioFile && state.config.enableAudioScoring) {
-      try {
-        const mp3Res = await fetchWithTimeout(`/audio/${encodeURIComponent(audioFile)}`, {}, 25000);
-        if (mp3Res.ok) {
-          const mp3Blob = await mp3Res.blob();
-          if (mp3Blob && mp3Blob.size > 100 && mp3Blob.size <= 14 * 1024 * 1024) {
-            scoringAudioBlob = mp3Blob;
-          }
-        }
-      } catch (mp3Err) {
-        console.warn('Cloud MP3 fetch for auto-rescore skipped:', mp3Err);
-      }
-    }
+    const scoringAudioBlob = (state.cloudMode && audioFile) ? null : scoringWavBlob;
 
     let evaluation;
     try {
-      evaluation = await runKetExaminerScoring(scoringAudioBlob);
+      evaluation = await runKetExaminerScoring(scoringAudioBlob, null, audioFile);
     } catch (e) {
       setConnStatus('error', '评分失败');
       let savedNote = '';
@@ -4178,14 +4346,15 @@ ${modeBlock}
     return { scale, grade, weighted };
   }
 
-  async function callGeminiGenerate(modelName, bodyPayload, timeoutMs = 60000) {
+  async function callGeminiGenerate(modelName, bodyPayload, timeoutMs = 60000, extraCloudFields = null) {
     const cleanModel = (modelName || state.config.scoringModel || 'gemini-3.8-flash').replace(/^models\//, '');
     const isCloud = Boolean(state.cloudMode || state.config.cloudManagedKey);
+    const cloudPayload = { modelName: cleanModel, body: bodyPayload, ...(extraCloudFields || {}) };
     const res = isCloud
       ? await fetchWithTimeout('/api/gemini/generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ modelName: cleanModel, body: bodyPayload }),
+          body: JSON.stringify(cloudPayload),
         }, timeoutMs)
       : await fetchWithTimeout(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(state.config.apiKey)}`, {
           method: 'POST',
@@ -4261,13 +4430,16 @@ ${modeBlock}
     return byExt[ext] || 'audio/wav';
   }
 
-  async function runKetExaminerScoring(wavBlob, sessionOverride = null) {
+  async function runKetExaminerScoring(wavBlob, sessionOverride = null, cloudAudioFileOverride = '') {
     const modelName = (state.config.scoringModel || 'gemini-3.8-flash').replace(/^models\//, '');
     const activeTranscript = (sessionOverride && Array.isArray(sessionOverride.transcript))
       ? sessionOverride.transcript
       : state.transcript;
     const activeMode = (sessionOverride && sessionOverride.mode) || state.mode;
     const activeTopicTitle = (sessionOverride && sessionOverride.topicTitle) || getEffectiveTopicContext().displayTitle;
+    const cloudAudioName = Boolean(state.cloudMode || state.config.cloudManagedKey)
+      ? (cloudAudioFileOverride || (sessionOverride && sessionOverride.audioFile) || '')
+      : '';
 
     const transcriptText = activeTranscript
       .filter((m) => m.role === 'boy' || m.role === 'ai')
@@ -4369,7 +4541,8 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
 
     const callScoring = async (attachAudio) => {
       const parts = [{ text: prompt }];
-      if (attachAudio && wavBlob) {
+      const useServerAudio = Boolean(attachAudio && cloudAudioName);
+      if (attachAudio && !useServerAudio && wavBlob) {
         const buf = await wavBlob.arrayBuffer();
         const audioMime = normalizeAudioMimeType(wavBlob, (sessionOverride && sessionOverride.audioFile) || '');
         parts.push({
@@ -4386,14 +4559,19 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
           temperature: 0.2,
         },
       };
-      const rawText = await callGeminiGenerate(modelName, bodyPayload, attachAudio ? 45000 : 60000);
+      const rawText = await callGeminiGenerate(
+        modelName,
+        bodyPayload,
+        attachAudio ? 90000 : 60000,
+        useServerAudio ? { audioFile: cloudAudioName } : null
+      );
       const cleanedText = String(rawText || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
       const parsed = JSON.parse(cleanedText);
       if (!parsed || typeof parsed !== 'object') throw new Error('考官模型返回了空结果');
       return parsed;
     };
 
-    const shouldTryAudio = Boolean(state.config.enableAudioScoring && wavBlob && wavBlob.size <= 14 * 1024 * 1024);
+    const shouldTryAudio = Boolean(state.config.enableAudioScoring && (cloudAudioName || (wavBlob && wavBlob.size <= 14 * 1024 * 1024)));
     let result;
     let source = 'transcript_only';
     if (shouldTryAudio) {
@@ -4567,7 +4745,7 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
     }
   }
 
-  async function rescoreHistoricalSession(session, audioBlobOverride = null, statusEl = null) {
+  async function rescoreHistoricalSession(session, audioBlobOverride = null, statusEl = null, cloudAudioFileOverride = '') {
     const setStatus = (msg) => { if (statusEl) statusEl.textContent = msg; };
     const boyLines = (session.transcript || []).filter((m) => m.role === 'boy');
     if (boyLines.length === 0) {
@@ -4575,8 +4753,9 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
       return;
     }
     try {
-      setStatus(audioBlobOverride ? '正在用原声音频重新评估发音与四维得分（约 15–30 秒）...' : '正在根据逐字稿补评（约 10–20 秒）...');
-      const evaluation = await runKetExaminerScoring(audioBlobOverride, session);
+      const hasAudio = Boolean(audioBlobOverride || cloudAudioFileOverride);
+      setStatus(hasAudio ? '正在用原声音频重新评估发音与四维得分（约 15–30 秒）...' : '正在根据逐字稿补评（约 10–20 秒）...');
+      const evaluation = await runKetExaminerScoring(audioBlobOverride, session, cloudAudioFileOverride);
       const updatedSession = { ...session, evaluation };
       await apiJson(`/api/autosave?id=${encodeURIComponent(session.id)}`, {
         method: 'POST',
@@ -4748,11 +4927,15 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
       rescoreCloudAudioBtn.addEventListener('click', async () => {
         rescoreCloudAudioBtn.disabled = true;
         try {
-          if (statusEl) statusEl.textContent = '正在读取云端录音并重新评估发音...';
-          const res = await fetchWithTimeout(`/audio/${encodeURIComponent(session.audioFile)}`, {}, 30000);
-          if (!res.ok) throw new Error(`读取录音失败 HTTP ${res.status}`);
-          const blob = await res.blob();
-          await rescoreHistoricalSession(session, blob, statusEl);
+          if (state.cloudMode || state.config.cloudManagedKey) {
+            await rescoreHistoricalSession(session, null, statusEl, session.audioFile);
+          } else {
+            if (statusEl) statusEl.textContent = '正在读取云端录音并重新评估发音...';
+            const res = await fetchWithTimeout(`/audio/${encodeURIComponent(session.audioFile)}`, {}, 30000);
+            if (!res.ok) throw new Error(`读取录音失败 HTTP ${res.status}`);
+            const blob = await res.blob();
+            await rescoreHistoricalSession(session, blob, statusEl);
+          }
         } catch (e) {
           if (statusEl) statusEl.textContent = `❌ 失败：${e.message}`;
         } finally {
