@@ -1524,27 +1524,42 @@ select, input[type="text"], input[type="password"] {
   justify-content: center;
   gap: 8px;
 }
-.wheel-odds-box {
-  margin-top: 14px;
-  padding: 10px 12px;
-  border-radius: 12px;
+.wheel-stage-with-odds {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  width: 100%;
+  flex-wrap: wrap;
+}
+.wheel-stage-with-odds .wheel-stage {
+  margin: 0;
+  flex-shrink: 0;
+}
+.wheel-odds-side {
+  min-width: 190px;
+  flex: 1 1 190px;
+  max-width: 230px;
+  padding: 12px;
+  border-radius: 14px;
   background: var(--soft);
+  border: 1px solid var(--border);
+  text-align: left;
 }
 .wheel-odds-title {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--muted);
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
   margin-bottom: 8px;
 }
-.wheel-odds-grid {
+.wheel-odds-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
   gap: 6px;
 }
-.odds-chip {
-  display: inline-flex;
+.odds-row {
+  display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   padding: 5px 8px;
   border-radius: 8px;
   background: #fff;
@@ -1552,12 +1567,26 @@ select, input[type="text"], input[type="password"] {
   font-size: 12px;
   font-weight: 600;
 }
-.odds-chip i {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
+.odds-row i {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
   display: inline-block;
   flex-shrink: 0;
+}
+.odds-name {
+  flex: 1;
+  color: var(--text);
+}
+.odds-pct {
+  font-weight: 800;
+  color: var(--primary);
+}
+.wheel-odds-note {
+  margin-top: 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
 }
 
 .voucher-grid {
@@ -1668,7 +1697,7 @@ select, input[type="text"], input[type="password"] {
 }
 
 /* Lucky Wheel Modal */
-.wheel-modal-card { max-width: 480px; }
+.wheel-modal-card { width: min(94vw, 640px); max-width: 640px; }
 .wheel-modal-body {
   justify-items: center;
   text-align: center;

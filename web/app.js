@@ -81,12 +81,12 @@
   };
 
   const WHEEL_SLICES = [
-    { points: 10, weight: 68, label: '10 分', tier: '保底', color: '#0284c7' },
-    { points: 15, weight: 20, label: '15 分', tier: '能量', color: '#059669' },
-    { points: 20, weight: 7,  label: '20 分', tier: '稀有', color: '#7c3aed' },
-    { points: 30, weight: 3,  label: '30 分', tier: '史诗', color: '#d97706' },
-    { points: 40, weight: 1,  label: '40 分', tier: '超凡', color: '#ec4899' },
-    { points: 50, weight: 1,  label: '50 分', tier: '传说', color: '#dc2626' },
+    { points: 10, weight: 50, label: '10 分', tier: '保底', color: '#0284c7' },
+    { points: 15, weight: 25, label: '15 分', tier: '能量', color: '#059669' },
+    { points: 20, weight: 15, label: '20 分', tier: '稀有', color: '#7c3aed' },
+    { points: 30, weight: 5,  label: '30 分', tier: '史诗', color: '#d97706' },
+    { points: 40, weight: 3,  label: '40 分', tier: '超凡', color: '#ec4899' },
+    { points: 50, weight: 2,  label: '50 分', tier: '传说', color: '#dc2626' },
   ];
 
   const DEFAULT_REWARDS = {
@@ -122,11 +122,16 @@
 
     // Live session runtime
     isRunning: false,
+    isFinishing: false,
     isPaused: false,
     isMuted: false,
     isCloudSyncing: false,
     cloudSyncQueued: false,
     sessionIsTrial: false,
+    sessionMode: 'modeA',
+    sessionTopicId: '',
+    sessionTopicTitle: '',
+    sessionCustomNote: '',
     isConfigExpandedInLive: false,
     subtitleLargeFont: false,
     subtitleBlindMode: false,
@@ -139,11 +144,13 @@
     currentStep: 1,
     step1BoyTurns: 0,
     step1CleanTurns: 0,
+    step1PendingAutoAdvance: null,
     step2Entered: false,
     step2CoachTurnsSinceNudge: 0,
     awaitingRepairVerify: false,
     repairFollowUpCount: 0,
     step3Triggered: false,
+    step3EarlyWrapSent: false,
     step3WrapSent: false,
     hardStopSent: false,
     finishReminderTriggered: false,
@@ -558,7 +565,7 @@
 
     $('modePills').addEventListener('click', (e) => {
       const btn = e.target.closest('.mode-pill');
-      if (!btn || state.isRunning) return;
+      if (!btn || state.isRunning || state.isFinishing) return;
       state.mode = btn.dataset.mode;
       document.querySelectorAll('.mode-pill').forEach((b) => b.classList.toggle('active', b === btn));
       $('modeBadge').textContent = btn.textContent.split('·')[0].trim();
@@ -571,7 +578,7 @@
 
     $('characterPills').addEventListener('click', async (e) => {
       const btn = e.target.closest('.char-pill');
-      if (!btn || state.isRunning || state.mode === 'exam') return;
+      if (!btn || state.isRunning || state.isFinishing || state.mode === 'exam') return;
       state.character = btn.dataset.char;
       state.config.character = state.character;
       renderCharacterStage();
@@ -707,13 +714,11 @@
     });
     $('closeWheelBtn').addEventListener('click', closeWheelModal);
     $('wheelDoneBtn').addEventListener('click', closeWheelModal);
-    $('spinOneBtn').addEventListener('click', () => runWheelSpin({ target: 'modal', isDemo: false }));
+    $('spinOneBtn').addEventListener('click', () => runWheelSpin({ target: 'modal' }));
     $('spinAllBtn').addEventListener('click', () => spinWheelAll('modal'));
-    $('modalDemoSpinBtn').addEventListener('click', () => runWheelSpin({ target: 'modal', isDemo: true }));
 
-    $('inlineSpinOneBtn').addEventListener('click', () => runWheelSpin({ target: 'inline', isDemo: false }));
+    $('inlineSpinOneBtn').addEventListener('click', () => runWheelSpin({ target: 'inline' }));
     $('inlineSpinAllBtn').addEventListener('click', () => spinWheelAll('inline'));
-    $('inlineDemoSpinBtn').addEventListener('click', () => runWheelSpin({ target: 'inline', isDemo: true }));
 
     $('addVoucherForm').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1078,7 +1083,7 @@
         openingPrompt: `Today's PRIMARY topic chosen by the student is "${customExtra}" (under category: ${baseTitle}). After a quick Step 1 warm-up, immediately focus on "${customExtra}" — DO NOT ask about unrelated preset sub-topics.`,
         step2TransitionPrompt: state.mode === 'modeB'
           ? `Step 1 PK Warm-up is complete! Now smoothly transition into Step 2 (7.5-min Ping-Pong discussion on "${customExtra}"). Keep EVERY turn strictly 2 short sentences + 1 quick question back.`
-          : `Step 1 Warm-up is complete! Now smoothly transition into Step 2 focusing STRICTLY on "${customExtra}". Ask ONE concrete A-or-B choice, in-the-moment dialogue, or single-feeling question (NEVER a broad "why/what else" lecture prompt).`,
+          : `Step 1 Warm-up is complete! Now smoothly transition into Step 2 focusing STRICTLY on "${customExtra}". Follow his thread with ONE concrete short-answer question directly tied to what he builds/says (NO random unrelated A-or-B detours).`,
       };
     }
     return {
@@ -1089,7 +1094,7 @@
       openingPrompt: `Let's start Step 1 briefly, then move to today's topic: ${baseTitle}.`,
       step2TransitionPrompt: state.mode === 'modeB'
         ? `Step 1 PK Warm-up is complete! Now smoothly transition into Step 2 (7.5-min 5-Picture Ping-Pong on ${baseTitle}). Keep EVERY turn strictly 2 short opinion sentences + 1 crisp question back.`
-        : `Step 1 Warm-up is complete! Now smoothly transition into Step 2: today's main topic (${baseTitle}). Ask ONE concrete A-or-B choice, in-the-moment dialogue, or single-feeling question (NEVER a broad "why/what else" lecture prompt).`,
+        : `Step 1 Warm-up is complete! Now smoothly transition into Step 2: today's main topic (${baseTitle}). Follow his thread with ONE concrete short-answer question directly tied to what he says (NO random unrelated A-or-B detours).`,
     };
   }
 
@@ -1485,7 +1490,7 @@
     if (!text) return null;
     if (/\b(more\s+than\s+\w+er\b|more\s+\w+er\b|most\s+\w+est\b|rather\s+more\s+than|more\s+many\b|the\s+(useful|important|interesting|dangerous|expensive|difficult)\b(?!\s+(thing|one|subject|part|way)))/i.test(text)
       || /\b(?:lifeboats?|seats?|people|rooms?|boats?|ships?|floors?)\s+more(?:\s+many)?\b/i.test(text)
-      || /\b(?:cool|warm|hot|cold|big|small|fast|slow|tall|short|long|hard|easy|strong|weak|good|bad|nice|fun|safe|safer)\s+more\s+than\b/i.test(text)
+      || /\b(?:cool|warm|hot|cold|big|small|fast|slow|tall|short|long|hard|easy|strong|weak|good|bad|nice|fun|safe|better|worse|bigger|smaller|faster|slower|taller|shorter|longer|harder|easier|stronger|weaker|higher|lower|safer|cooler|warmer|hotter|colder|nicer|richer|cheaper|smarter|happier|healthier|heavier|lighter)\s+more\s+than\b/i.test(text)
       || /\b(?:pretty|very(?:\s*,?\s*very)?|so|really|is|are|was|were)\s+(?:cool|warm|hot|cold|big|small|fast|slow|tall|short|long|hard|easy|strong|weak)\s+than\b/i.test(text)) {
       return {
         id: 'comparative_superlative',
@@ -1993,12 +1998,10 @@ ${echoListText}${lastHi ? `\n   Yesterday's Highlight Line: "${lastHi}"` : ''}
       modeBlock = `Mode A (Little Expert Clear Storyteller — 12 min):
 Category: ${topic ? topic.title : 'General Interest'}${customExtra ? ` | PRIMARY CUSTOM TOPIC: ${customExtra}` : ''}
 ${customExtra ? `Focus task: Interview ${childEn} as a Little Expert on "${customExtra}".` : `Starter task: ${topic ? topic.starterPrompt : ''}`}
-${customOverrideBlock}QUESTION GRANULARITY RULE (CRITICAL):
-- ${childEn} loves sharing deep knowledge, but broad encyclopedic questions ("What else should a smart captain do?", "Why did X work like that?", "Tell me all about...") trigger 90-second monologues that hurt grammar accuracy.
-- Keep turns naturally crisp (20-35s) by ending EVERY turn with ONE concrete short-answer question of these 3 types ONLY:
-  1) Concrete A-or-B choice ("Would you inspect the grand staircase or the engine room first?"),
-  2) In-the-moment dialogue/action ("What would you shout to scared passengers right then?"),
-  3) Single vivid detail or feeling ("Which room sounded loudest when it tilted? / How would you feel?").`;
+${customOverrideBlock}ANSWER-FIRST & FOLLOW-HIS-THREAD RULES (CRITICAL):
+- ${childEn} loves sharing his own checklist, which sometimes causes him to skip your question and talk past you.
+- 1) ANSWER-FIRST PULLBACK: If ${childEn} skips or ignores your previous question and jumps straight into an unrelated item/room, DO NOT just praise and move on! Gently and playfully pull him back in 1 sentence first (e.g., "Ooh cool TV room—wait, you skipped my question! Tell me in ONE quick sentence first: [re-ask briefly], then show me your TV room!") so he builds real two-way conversation habits.
+- 2) FOLLOW HIS THREAD (NO RANDOM A/B SPAM): Keep turns crisp (20-35s) by ending with ONE concrete short-answer question directly tied to what he JUST said (a vivid detail, an in-the-moment dialogue/action, or a feeling/reason). Use A-or-B choices on at most 1 in 3 turns, ONLY when directly tied to his current item or when he gets stuck—never throw random unrelated A-or-B detours.`;
     } else if (state.mode === 'modeB') {
       const cardsDesc = (topic && topic.cards ? topic.cards : []).map((c) => `${c.label} (${c.hint})`).join(', ');
       modeBlock = `Mode B (KET Part 2 Ping-Pong Buddy — 12 min):
@@ -2031,7 +2034,7 @@ Part 2 follow-ups: ${(topic && topic.part2FollowUps ? topic.part2FollowUps : [])
    - LISTEN DIRECTLY TO HIS LIVE VOICE AUDIO (do NOT rely only on text): catch spoken grammar slips like "water will came in", "can't found", past-tense slips, as well as word-order errors ("more than safer", "rather more than", "lifeboats more", "is might destroyed", "let them to go", "has not no").
    - When he makes a clear error, react warmly to his story first, then ask ONLY ONE 5-second positive binary check (e.g., "Quick check: 'hiking is better than' or 'hiking is more better than'?") and STOP IMMEDIATELY. NEVER attach a new topic or follow-up question in the same turn — WAIT silently for his repair! Never parrot his wrong sentence as confirmation.
    - VERIFY BEFORE PRAISING: Listen carefully to what ${childEn} ACTUALLY says on his repair attempt. NEVER praise a wrong repair or fabricate praise for a sentence he did not say!
-   - Guardrail: After one correction finishes, have at least 1 normal warm chat turn before starting another unrelated correction.`;
+   - Guardrail: Only do a quick check on an error from his immediately preceding turn (never bring up an old mistake from minutes earlier out of the blue), and have at least 1 normal warm chat turn before starting another unrelated correction.`;
 
     const ch = getEffectiveCharacter();
     const catchphraseLine = ch.enCatchphrase
@@ -2136,18 +2139,26 @@ ${modeBlock}
       }
     });
 
+    const startTopic = getSelectedTopic();
     state.sessionId = makeSessionId();
     state.sessionStartIso = new Date().toISOString();
+    state.sessionMode = state.mode;
+    state.sessionTopicId = startTopic ? startTopic.id : '';
+    state.sessionTopicTitle = startTopic ? (startTopic.zhTitle || startTopic.title) : 'Custom Topic';
+    state.sessionCustomNote = $('customTopicInput') ? $('customTopicInput').value.trim() : '';
+    state.isFinishing = false;
     state.elapsedSec = 0;
     const skipStep1 = state.mode === 'exam' || state.activeEchoTargets.length === 0;
     state.currentStep = skipStep1 ? 2 : 1;
     state.step1BoyTurns = 0;
     state.step1CleanTurns = 0;
+    state.step1PendingAutoAdvance = null;
     state.step2Entered = skipStep1;
     state.step2CoachTurnsSinceNudge = 0;
     state.awaitingRepairVerify = false;
     state.repairFollowUpCount = 0;
     state.step3Triggered = false;
+    state.step3EarlyWrapSent = false;
     state.step3WrapSent = false;
     state.hardStopSent = false;
     state.finishReminderTriggered = false;
@@ -2923,6 +2934,7 @@ ${modeBlock}
         if (state.mode === 'modeB') {
           if (hit && state.step1BoyTurns < 3 && state.ws && state.ws.readyState === WebSocket.OPEN && state.setupDone) {
             state.awaitingRepairVerify = true;
+            state.step1PendingAutoAdvance = null;
             safeSendClientContent(state.ws, {
               clientContent: {
                 turns: [{
@@ -2938,14 +2950,24 @@ ${modeBlock}
             state.awaitingRepairVerify = false;
             state.step1CleanTurns += 1;
             if (state.step1CleanTurns >= 2) {
-              maybeAdvanceToStep2('⚡ 快问 PK 过关！进入 7.5 分钟五图乒乓对打！', true, { awardWarmup: true });
+              state.step1PendingAutoAdvance = {
+                reasonText: '⚡ 快问 PK 过关！进入 7.5 分钟五图乒乓对打！',
+                awardWarmup: true,
+                force: false,
+              };
             }
           } else if (state.step1BoyTurns >= 3) {
             state.awaitingRepairVerify = false;
-            maybeAdvanceToStep2('🏓 热身结束，进入五图乒乓对打！', true, { awardWarmup: state.step1CleanTurns >= 1 });
+            state.step1PendingAutoAdvance = {
+              reasonText: '🏓 热身结束，进入五图乒乓对打！',
+              awardWarmup: state.step1CleanTurns >= 1,
+              force: true,
+            };
           }
         } else {
           if (hit && state.step1BoyTurns < 2 && state.ws && state.ws.readyState === WebSocket.OPEN && state.setupDone) {
+            state.awaitingRepairVerify = true;
+            state.step1PendingAutoAdvance = null;
             safeSendClientContent(state.ws, {
               clientContent: {
                 turns: [{
@@ -2958,9 +2980,17 @@ ${modeBlock}
               },
             });
           } else if (!hit && boyWords >= 4) {
-            maybeAdvanceToStep2('✅ 好句热身过关！进入 11 分钟小专家访谈！', true, { awardWarmup: true });
+            state.step1PendingAutoAdvance = {
+              reasonText: '✅ 好句热身过关！进入 11 分钟小专家访谈！',
+              awardWarmup: true,
+              force: false,
+            };
           } else if (state.step1BoyTurns >= 2) {
-            maybeAdvanceToStep2('💬 热身结束，进入小专家访谈！', true, { awardWarmup: false });
+            state.step1PendingAutoAdvance = {
+              reasonText: '💬 热身结束，进入小专家访谈！',
+              awardWarmup: false,
+              force: true,
+            };
           }
         }
       } else if (state.mode !== 'exam' && state.currentStep === 2) {
@@ -3008,7 +3038,7 @@ ${modeBlock}
               const focusCue = state.activeEchoTargets[0]?.targetCue || 'comparative/past tense';
               const modeRule = state.mode === 'modeB'
                 ? 'Mode B Ping-Pong: cover the remaining uncovered picture cards, NEVER repeat an already-asked question, keep turns to 2 short sentences + 1 crisp question, and invite him to ask YOU a question if he has not asked one recently.'
-                : 'Mode A Little Expert: end with ONE concrete A-or-B, in-the-moment dialogue, or single-feeling question (NO broad why/encyclopedic prompt); listen on live audio for spoken tense/modal slips.';
+                : 'Mode A Little Expert: if he skipped your last question, playfully pull him back to answer it in 1 sentence first; otherwise follow his current thread with ONE concrete short-answer question (avoid random unrelated A-or-B spam); listen on live audio for spoken tense/modal slips.';
               safeSendClientContent(state.ws, {
                 clientContent: {
                   turns: [{
@@ -3030,6 +3060,25 @@ ${modeBlock}
       state.transcript.push({ role: 'ai', text: finalizedAiText, t: state.elapsedSec });
       state.pendingAiText = '';
       added = true;
+      if (state.currentStep === 1 && !state.step2Entered && state.step1PendingAutoAdvance) {
+        const pending = state.step1PendingAutoAdvance;
+        const aiAskedRepair = /\b(almost|try saying|quick check|not quite|say it again|try again|repeat after|let's fix)\b/i.test(finalizedAiText);
+        if (aiAskedRepair && !pending.force) {
+          state.step1PendingAutoAdvance = null;
+          state.awaitingRepairVerify = true;
+          if (state.mode === 'modeB' && state.step1CleanTurns > 0) {
+            state.step1CleanTurns -= 1;
+          }
+        } else {
+          state.step1PendingAutoAdvance = null;
+          state.awaitingRepairVerify = false;
+          const aiAlreadyStartedStep2 = /\b(now,?\s+let's|let's start|step 2|part 2|designing|picture cards|would you build|first room)\b/i.test(finalizedAiText);
+          maybeAdvanceToStep2(pending.reasonText, !aiAlreadyStartedStep2, {
+            awardWarmup: pending.awardWarmup,
+            silentTransition: false,
+          });
+        }
+      }
       if (isBenchmarkSession() && !state.benchmarkDone && /\b(end of the test|end of today'?s test|all finished for now)\b/i.test(finalizedAiText)) {
         state.benchmarkDone = true;
         updateLiveStageSignal(true);
@@ -3200,6 +3249,13 @@ ${modeBlock}
         }
       } else if (state.mode === 'modeB' && state.elapsedSec === 570 && !state.step3Triggered) {
         triggerStep3Review(false);
+      } else if (state.mode !== 'exam' && state.mode !== 'modeB' && state.elapsedSec === 630 && !state.step3EarlyWrapSent) {
+        state.step3EarlyWrapSent = true;
+        const childEn = state.config.childEnglishName || 'Lucus';
+        sendQuietStageTransition(
+          `1.5 minutes left! Naturally let ${childEn} know we have time for ONE last room or detail before finishing up, so he can wrap up smoothly.`,
+          { silent: true }
+        );
       } else if (state.mode !== 'exam' && state.elapsedSec === 690 && !state.step3WrapSent) {
         state.step3WrapSent = true;
         const childEn = state.config.childEnglishName || 'Lucus';
@@ -4043,10 +4099,10 @@ ${modeBlock}
       date: todayYMD(),
       startedAt: state.sessionStartIso,
       durationSec: state.elapsedSec,
-      mode: state.mode,
-      topicId: topic ? topic.id : '',
-      topicTitle: topic ? (topic.zhTitle || topic.title) : 'Custom Topic',
-      customNote: $('customTopicInput').value.trim(),
+      mode: state.sessionMode || state.mode,
+      topicId: state.sessionTopicId || (topic ? topic.id : ''),
+      topicTitle: state.sessionTopicTitle || (topic ? (topic.zhTitle || topic.title) : 'Custom Topic'),
+      customNote: state.sessionCustomNote !== undefined ? state.sessionCustomNote : $('customTopicInput').value.trim(),
       litCues: Array.from(state.litCues),
       transcript: state.transcript,
       ...extra,
@@ -4083,242 +4139,258 @@ ${modeBlock}
     }
     commitPendingTurns();
     const snapSessionId = state.sessionId;
+    const snapMode = state.sessionMode || state.mode;
+    const snapTopicId = state.sessionTopicId || (getSelectedTopic()?.id || '');
+    const snapCustomNote = state.sessionCustomNote !== undefined ? state.sessionCustomNote : ($('customTopicInput') ? $('customTopicInput').value.trim() : '');
     const snapDiamondCount = state.diamondCount;
     const snapPearlStats = {
       ...state.pearlStats,
       echoIdsLit: new Set(state.pearlStats.echoIdsLit),
       topicCuesLit: new Set(state.pearlStats.topicCuesLit),
     };
-    const snapTopicTitle = getEffectiveTopicContext().displayTitle;
+    const snapTopicTitle = state.sessionTopicTitle || getEffectiveTopicContext().displayTitle;
     const snapCharacterId = getEffectiveCharacter().id;
     const compressedBlob = await stopCompressedRecorder();
     const mixedChunksCopy = state.mixedRecordedChunks.slice();
     const scoringChunksCopy = state.scoringUserChunks.slice();
     await flushIdbAudioChunks(snapSessionId);
+    state.isFinishing = true;
     cleanupRuntime();
 
-    if (state.sessionIsTrial) {
+    try {
+      if (state.sessionIsTrial) {
+        const scoreSec = $('scoreCardSection');
+        scoreSec.classList.remove('hidden');
+        scoreSec.innerHTML = '<div class="empty-hint">🧪 本次为试验模式：已结束对话，未保存对话记录与录音，也未修改错因账本。</div>';
+        setConnStatus('idle', '试验已结束（未记档）');
+        return;
+      }
+
+      state.currentStep = 4;
+      updateStepperUI();
+      updateLiveStageSignal(false);
+      setConnStatus('connecting', '正在保存音频并生成 KET 评分...');
+
       const scoreSec = $('scoreCardSection');
       scoreSec.classList.remove('hidden');
-      scoreSec.innerHTML = '<div class="empty-hint">🧪 本次为试验模式：已结束对话，未保存对话记录与录音，也未修改错因账本。</div>';
-      setConnStatus('idle', '试验已结束（未记档）');
-      return;
-    }
+      scoreSec.innerHTML = '<div class="empty-hint">正在上传完整对话录音并由考官模型进行 KET 四维评分，请稍候（约 5–10 秒）...</div>';
 
-    state.currentStep = 4;
-    updateStepperUI();
-    updateLiveStageSignal(false);
-    setConnStatus('connecting', '正在保存音频并生成 KET 评分...');
-
-    const scoreSec = $('scoreCardSection');
-    scoreSec.classList.remove('hidden');
-    scoreSec.innerHTML = '<div class="empty-hint">正在上传完整对话录音并由考官模型进行 KET 四维评分，请稍候（约 5–10 秒）...</div>';
-
-    let audioFile = '';
-    let audioUploadErr = '';
-    let fullWavBlob = null;
-    let scoringWavBlob = null;
-    try {
-      fullWavBlob = downsampleChunks16kToWavBlob(mixedChunksCopy, Boolean(state.cloudMode));
-      scoringWavBlob = buildScoringWavBlob(scoringChunksCopy, 13.5 * 1024 * 1024)
-        || buildScoringWavBlob(mixedChunksCopy, 13.5 * 1024 * 1024);
-    } catch (e) {
-      console.error('build wav failed:', e);
-    }
-
-    let uploadBlob = null;
-    let uploadMime = 'audio/wav';
-    let uploadFilename = `${snapSessionId}.wav`;
-    if (compressedBlob && compressedBlob.size > 1000) {
-      const mimeStr = String(compressedBlob.type || 'audio/webm');
-      const ext = /ogg/i.test(mimeStr) ? 'ogg' : (/mp4|m4a/i.test(mimeStr) ? 'm4a' : 'webm');
-      uploadBlob = compressedBlob;
-      uploadMime = mimeStr;
-      uploadFilename = `${snapSessionId}.${ext}`;
-    } else if (fullWavBlob && fullWavBlob.size > 100) {
-      uploadBlob = fullWavBlob;
-      uploadMime = 'audio/wav';
-      uploadFilename = `${snapSessionId}.wav`;
-    }
-
-    if (uploadBlob && uploadBlob.size > 100) {
-      const audioHeaders = { 'Content-Type': uploadMime };
-      if (state.cloudMode && state.driveAccessToken && Date.now() < (state.driveTokenExpiresAt || 0)) {
-        audioHeaders['X-Drive-Access-Token'] = state.driveAccessToken;
+      let audioFile = '';
+      let audioUploadErr = '';
+      let fullWavBlob = null;
+      let scoringWavBlob = null;
+      try {
+        fullWavBlob = downsampleChunks16kToWavBlob(mixedChunksCopy, Boolean(state.cloudMode));
+        scoringWavBlob = buildScoringWavBlob(scoringChunksCopy, 13.5 * 1024 * 1024)
+          || buildScoringWavBlob(mixedChunksCopy, 13.5 * 1024 * 1024);
+      } catch (e) {
+        console.error('build wav failed:', e);
       }
-      let lastUploadErr = null;
-      const checkCloudAudioExists = async () => {
-        if (!state.cloudMode) return '';
-        try {
-          const chk = await fetchWithTimeout(`/api/audio-exists?filename=${encodeURIComponent(snapSessionId + '.mp3')}`, {}, 10000);
-          if (chk.ok) {
-            const chkData = await chk.json();
-            if (chkData && chkData.exists && chkData.audioFile) return chkData.audioFile;
+
+      let uploadBlob = null;
+      let uploadMime = 'audio/wav';
+      let uploadFilename = `${snapSessionId}.wav`;
+      if (compressedBlob && compressedBlob.size > 1000) {
+        const mimeStr = String(compressedBlob.type || 'audio/webm');
+        const ext = /ogg/i.test(mimeStr) ? 'ogg' : (/mp4|m4a/i.test(mimeStr) ? 'm4a' : 'webm');
+        uploadBlob = compressedBlob;
+        uploadMime = mimeStr;
+        uploadFilename = `${snapSessionId}.${ext}`;
+      } else if (fullWavBlob && fullWavBlob.size > 100) {
+        uploadBlob = fullWavBlob;
+        uploadMime = 'audio/wav';
+        uploadFilename = `${snapSessionId}.wav`;
+      }
+
+      if (uploadBlob && uploadBlob.size > 100) {
+        const audioHeaders = { 'Content-Type': uploadMime };
+        if (state.cloudMode && state.driveAccessToken && Date.now() < (state.driveTokenExpiresAt || 0)) {
+          audioHeaders['X-Drive-Access-Token'] = state.driveAccessToken;
+        }
+        let lastUploadErr = null;
+        const checkCloudAudioExists = async () => {
+          if (!state.cloudMode) return '';
+          try {
+            const chk = await fetchWithTimeout(`/api/audio-exists?filename=${encodeURIComponent(snapSessionId + '.mp3')}`, {}, 10000);
+            if (chk.ok) {
+              const chkData = await chk.json();
+              if (chkData && chkData.exists && chkData.audioFile) return chkData.audioFile;
+            }
+          } catch {}
+          return '';
+        };
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          if (attempt > 1) {
+            const existingFile = await checkCloudAudioExists();
+            if (existingFile) {
+              audioFile = existingFile;
+              state.lastFailedAudio = null;
+              deleteIdbAudio(snapSessionId).catch(() => {});
+              lastUploadErr = null;
+              break;
+            }
           }
-        } catch {}
-        return '';
-      };
-      for (let attempt = 1; attempt <= 2; attempt++) {
-        if (attempt > 1) {
-          const existingFile = await checkCloudAudioExists();
-          if (existingFile) {
-            audioFile = existingFile;
+          try {
+            const res = await fetchWithTimeout(`/api/save-audio?filename=${encodeURIComponent(uploadFilename)}`, {
+              method: 'POST',
+              headers: audioHeaders,
+              body: uploadBlob,
+            }, 150000);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data = await res.json();
+            if (data && data.audioFile) audioFile = data.audioFile;
+            state.lastFailedAudio = null;
+            deleteIdbAudio(snapSessionId).catch(() => {});
+            if (data && data.driveFileId && $('autosaveStatus')) {
+              $('autosaveStatus').textContent = '✅ 录音已存入 Google Drive「英语录音」';
+            }
+            lastUploadErr = null;
+            break;
+          } catch (e) {
+            lastUploadErr = e;
+            console.warn(`save-audio attempt ${attempt} failed:`, e);
+            if (attempt < 2) {
+              await new Promise((r) => setTimeout(r, 1500));
+            }
+          }
+        }
+        if (lastUploadErr) {
+          const recoveredFile = await checkCloudAudioExists();
+          if (recoveredFile) {
+            audioFile = recoveredFile;
             state.lastFailedAudio = null;
             deleteIdbAudio(snapSessionId).catch(() => {});
             lastUploadErr = null;
-            break;
           }
         }
-        try {
-          const res = await fetchWithTimeout(`/api/save-audio?filename=${encodeURIComponent(uploadFilename)}`, {
-            method: 'POST',
-            headers: audioHeaders,
-            body: uploadBlob,
-          }, 150000);
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const data = await res.json();
-          if (data && data.audioFile) audioFile = data.audioFile;
-          state.lastFailedAudio = null;
-          deleteIdbAudio(snapSessionId).catch(() => {});
-          if (data && data.driveFileId && $('autosaveStatus')) {
-            $('autosaveStatus').textContent = '✅ 录音已存入 Google Drive「英语录音」';
-          }
-          lastUploadErr = null;
-          break;
-        } catch (e) {
-          lastUploadErr = e;
-          console.warn(`save-audio attempt ${attempt} failed:`, e);
-          if (attempt < 2) {
-            await new Promise((r) => setTimeout(r, 1500));
-          }
-        }
-      }
-      if (lastUploadErr) {
-        const recoveredFile = await checkCloudAudioExists();
-        if (recoveredFile) {
-          audioFile = recoveredFile;
-          state.lastFailedAudio = null;
-          deleteIdbAudio(snapSessionId).catch(() => {});
-          lastUploadErr = null;
-        }
-      }
-      if (lastUploadErr) {
-        audioUploadErr = lastUploadErr.message || '上传超时';
-        console.error('save-audio failed/timeout:', lastUploadErr);
-        const backupBlob = (fullWavBlob && fullWavBlob.size > 100) ? fullWavBlob : uploadBlob;
-        state.lastFailedAudio = {
-          sessionId: snapSessionId,
-          blob: backupBlob,
-          filename: (fullWavBlob && fullWavBlob.size > 100) ? `${snapSessionId}.wav` : uploadFilename,
-          error: audioUploadErr,
-        };
-        await refreshLocalAudioBackups();
-        scoreSec.innerHTML = `<div class="empty-hint">⚠️ 录音上传超时或波动（${escapeHtml(audioUploadErr)}），<strong>已保存在浏览器本地 IndexedDB 并继续自动评分与结算珍珠</strong>，请勿刷新页面...</div>`;
-      }
-    }
-
-    await autosaveSession({ audioFile });
-
-    const boyLines = state.transcript.filter((m) => m.role === 'boy');
-    if (boyLines.length === 0) {
-      scoreSec.innerHTML = '<div class="empty-hint">本场未检测到孩子有效语音转写，已保存空记录。</div>';
-      setConnStatus('idle', '已结束');
-      return;
-    }
-
-    const scoringAudioBlob = (state.cloudMode && audioFile) ? null : scoringWavBlob;
-
-    let evaluation;
-    try {
-      evaluation = await runKetExaminerScoring(scoringAudioBlob, null, audioFile);
-    } catch (e) {
-      setConnStatus('error', '评分失败');
-      let savedNote = '';
-      if (snapDiamondCount > 0) {
-        try {
-          await recordSessionPearls(null, {
+        if (lastUploadErr) {
+          audioUploadErr = lastUploadErr.message || '上传超时';
+          console.error('save-audio failed/timeout:', lastUploadErr);
+          const backupBlob = (fullWavBlob && fullWavBlob.size > 100) ? fullWavBlob : uploadBlob;
+          state.lastFailedAudio = {
             sessionId: snapSessionId,
-            diamondCount: snapDiamondCount,
-            pearlStats: snapPearlStats,
-            topicTitle: snapTopicTitle,
-            characterId: snapCharacterId,
-          });
-          renderRewardsTab();
-          savedNote = `<br>✅ 已先为您保存本场赚取的 <strong>${snapDiamondCount}</strong> 颗奖励珍珠！`;
-        } catch (rwErr) {
-          console.error('Fallback recordSessionPearls failed:', rwErr);
+            blob: backupBlob,
+            filename: (fullWavBlob && fullWavBlob.size > 100) ? `${snapSessionId}.wav` : uploadFilename,
+            error: audioUploadErr,
+          };
+          await refreshLocalAudioBackups();
+          scoreSec.innerHTML = `<div class="empty-hint">⚠️ 录音上传超时或波动（${escapeHtml(audioUploadErr)}），<strong>已保存在浏览器本地 IndexedDB 并继续自动评分与结算珍珠</strong>，请勿刷新页面...</div>`;
         }
       }
-      scoreSec.innerHTML = `<div class="probe-box err"><strong>自动评分失败：</strong>${escapeHtml(e.message)}<br>对话逐字稿与音频已安全保存，可检查设置后再试。${savedNote}</div>`;
-      return;
+
+      await autosaveSession({ audioFile, mode: snapMode, topicId: snapTopicId, topicTitle: snapTopicTitle, customNote: snapCustomNote });
+
+      const boyLines = state.transcript.filter((m) => m.role === 'boy');
+      if (boyLines.length === 0) {
+        scoreSec.innerHTML = '<div class="empty-hint">本场未检测到孩子有效语音转写，已保存空记录。</div>';
+        setConnStatus('idle', '已结束');
+        return;
+      }
+
+      const scoringAudioBlob = (state.cloudMode && audioFile) ? null : scoringWavBlob;
+
+      let evaluation;
+      try {
+        evaluation = await runKetExaminerScoring(scoringAudioBlob, null, audioFile);
+      } catch (e) {
+        setConnStatus('error', '评分失败');
+        let savedNote = '';
+        if (snapDiamondCount > 0) {
+          try {
+            await recordSessionPearls(null, {
+              sessionId: snapSessionId,
+              diamondCount: snapDiamondCount,
+              pearlStats: snapPearlStats,
+              topicTitle: snapTopicTitle,
+              characterId: snapCharacterId,
+            });
+            renderRewardsTab();
+            savedNote = `<br>✅ 已先为您保存本场赚取的 <strong>${snapDiamondCount}</strong> 颗奖励珍珠！`;
+          } catch (rwErr) {
+            console.error('Fallback recordSessionPearls failed:', rwErr);
+          }
+        }
+        scoreSec.innerHTML = `<div class="probe-box err"><strong>自动评分失败：</strong>${escapeHtml(e.message)}<br>对话逐字稿与音频已安全保存，可检查设置后再试。${savedNote}</div>`;
+        return;
+      }
+
+      // Update error ledger based on examiner evaluation
+      await applyLedgerUpdates(evaluation.ledgerUpdates);
+
+      // Compute & persist end-of-session pearl rewards using locked session snapshot
+      const totalBoyWords = boyLines.reduce((acc, m) => acc + ((m.text.match(/[a-zA-Z]+(?:'[a-zA-Z]+)?/g) || []).length), 0);
+      const finishBonus = snapMode === 'exam'
+        ? (boyLines.length >= 3 ? 2 : 0)
+        : (boyLines.length >= 6 && totalBoyWords >= 150 ? 3 : (boyLines.length >= 3 ? 1 : 0));
+      const trailerBonus = 0;
+      const targetUsedTotal = (evaluation.ledgerUpdates?.targetEvaluations || [])
+        .reduce((acc, ev) => acc + (Number(ev.usedCorrectlyCount) || 0), 0);
+      const selfCorrCount = Math.max(0, Number(evaluation.selfCorrectedCount) || 0);
+      const grammarPoints = targetUsedTotal * 1.0 + selfCorrCount * 0.5;
+      const usedCorrectlyBonus = Math.min(4, Math.floor(grammarPoints));
+      const selfCorrectedBonus = 0;
+      const unappliedPeekPenalty = Math.max(0, (snapPearlStats.peekPenalty || 0) - (snapPearlStats.peekPenaltyAppliedLive || 0));
+      const endBonus = finishBonus + trailerBonus + usedCorrectlyBonus - unappliedPeekPenalty;
+      const finalPearls = Math.max(0, snapDiamondCount + endBonus);
+      snapPearlStats.finishBonus = finishBonus;
+      snapPearlStats.trailerBonus = trailerBonus;
+      snapPearlStats.usedCorrectlyBonus = usedCorrectlyBonus;
+      snapPearlStats.selfCorrectedBonus = selfCorrectedBonus;
+      snapPearlStats.selfCorrectedExamples = Array.isArray(evaluation.selfCorrectedExamples) ? evaluation.selfCorrectedExamples : [];
+      if (state.sessionId === snapSessionId) {
+        state.pearlStats.finishBonus = finishBonus;
+        state.pearlStats.trailerBonus = trailerBonus;
+        state.pearlStats.usedCorrectlyBonus = usedCorrectlyBonus;
+        state.pearlStats.selfCorrectedBonus = selfCorrectedBonus;
+        state.diamondCount = finalPearls;
+        updatePearlProgressUI();
+      }
+      const rewardsSummary = await recordSessionPearls(evaluation.cambridgeScale, {
+        sessionId: snapSessionId,
+        diamondCount: finalPearls,
+        pearlStats: snapPearlStats,
+        topicTitle: snapTopicTitle,
+        characterId: snapCharacterId,
+      });
+
+      // Save final session JSON & Markdown report
+      const finalSession = buildSessionObject({
+        audioFile,
+        evaluation,
+        rewardsSummary,
+        mode: snapMode,
+        topicId: snapTopicId,
+        topicTitle: snapTopicTitle,
+        customNote: snapCustomNote,
+      });
+      finalSession.id = snapSessionId;
+      await apiJson(`/api/autosave?id=${encodeURIComponent(snapSessionId)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(finalSession, null, 2),
+      });
+
+      const mdReport = buildMarkdownReport(finalSession);
+      await apiJson(`/api/save-report?id=${encodeURIComponent(snapSessionId)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/markdown; charset=utf-8' },
+        body: mdReport,
+      });
+
+      await loadSessions();
+      renderScoreCard(scoreSec, finalSession);
+      renderLedgerTab();
+      renderRewardsTab();
+      renderEchoAndScaffold();
+      setAvatarMood('celebrate', `本场模拟分 ${finalSession.evaluation.cambridgeScale} 分（${finalSession.evaluation.grade}），获 ${rewardsSummary.pearlsEarned} 颗奖励！`);
+      spawnRewardParticles();
+      playRewardChime();
+      setConnStatus('idle', '本场已完成并归档');
+      syncMoodBadgeProgress();
+      stampAndPushCloud();
+    } finally {
+      state.isFinishing = false;
     }
-
-    // Update error ledger based on examiner evaluation
-    await applyLedgerUpdates(evaluation.ledgerUpdates);
-
-    // Compute & persist end-of-session pearl rewards using locked session snapshot
-    const totalBoyWords = boyLines.reduce((acc, m) => acc + ((m.text.match(/[a-zA-Z]+(?:'[a-zA-Z]+)?/g) || []).length), 0);
-    const finishBonus = state.mode === 'exam'
-      ? (boyLines.length >= 3 ? 2 : 0)
-      : (boyLines.length >= 6 && totalBoyWords >= 150 ? 3 : (boyLines.length >= 3 ? 1 : 0));
-    const trailerBonus = 0;
-    const targetUsedTotal = (evaluation.ledgerUpdates?.targetEvaluations || [])
-      .reduce((acc, ev) => acc + (Number(ev.usedCorrectlyCount) || 0), 0);
-    const selfCorrCount = Math.max(0, Number(evaluation.selfCorrectedCount) || 0);
-    const grammarPoints = targetUsedTotal * 1.0 + selfCorrCount * 0.5;
-    const usedCorrectlyBonus = Math.min(4, Math.floor(grammarPoints));
-    const selfCorrectedBonus = 0;
-    const unappliedPeekPenalty = Math.max(0, (snapPearlStats.peekPenalty || 0) - (snapPearlStats.peekPenaltyAppliedLive || 0));
-    const endBonus = finishBonus + trailerBonus + usedCorrectlyBonus - unappliedPeekPenalty;
-    const finalPearls = Math.max(0, snapDiamondCount + endBonus);
-    snapPearlStats.finishBonus = finishBonus;
-    snapPearlStats.trailerBonus = trailerBonus;
-    snapPearlStats.usedCorrectlyBonus = usedCorrectlyBonus;
-    snapPearlStats.selfCorrectedBonus = selfCorrectedBonus;
-    snapPearlStats.selfCorrectedExamples = Array.isArray(evaluation.selfCorrectedExamples) ? evaluation.selfCorrectedExamples : [];
-    if (state.sessionId === snapSessionId) {
-      state.pearlStats.finishBonus = finishBonus;
-      state.pearlStats.trailerBonus = trailerBonus;
-      state.pearlStats.usedCorrectlyBonus = usedCorrectlyBonus;
-      state.pearlStats.selfCorrectedBonus = selfCorrectedBonus;
-      state.diamondCount = finalPearls;
-      updatePearlProgressUI();
-    }
-    const rewardsSummary = await recordSessionPearls(evaluation.cambridgeScale, {
-      sessionId: snapSessionId,
-      diamondCount: finalPearls,
-      pearlStats: snapPearlStats,
-      topicTitle: snapTopicTitle,
-      characterId: snapCharacterId,
-    });
-
-    // Save final session JSON & Markdown report
-    const finalSession = buildSessionObject({ audioFile, evaluation, rewardsSummary });
-    finalSession.id = snapSessionId;
-    await apiJson(`/api/autosave?id=${encodeURIComponent(snapSessionId)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(finalSession, null, 2),
-    });
-
-    const mdReport = buildMarkdownReport(finalSession);
-    await apiJson(`/api/save-report?id=${encodeURIComponent(snapSessionId)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/markdown; charset=utf-8' },
-      body: mdReport,
-    });
-
-    await loadSessions();
-    renderScoreCard(scoreSec, finalSession);
-    renderLedgerTab();
-    renderRewardsTab();
-    renderEchoAndScaffold();
-    setAvatarMood('celebrate', `本场模拟分 ${finalSession.evaluation.cambridgeScale} 分（${finalSession.evaluation.grade}），获 ${rewardsSummary.pearlsEarned} 颗奖励！`);
-    spawnRewardParticles();
-    playRewardChime();
-    setConnStatus('idle', '本场已完成并归档');
-    syncMoodBadgeProgress();
-    stampAndPushCloud();
   }
 
   function computeCambridgeScale(scores) {
@@ -5771,12 +5843,31 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
     if ($('wheelRemainingPearls')) $('wheelRemainingPearls').textContent = `剩余 ${left} 颗`;
     if ($('spinOneBtn')) $('spinOneBtn').disabled = left <= 0 || spinning;
     if ($('spinAllBtn')) $('spinAllBtn').disabled = left <= 0 || spinning;
-    if ($('modalDemoSpinBtn')) $('modalDemoSpinBtn').disabled = spinning;
 
     if ($('inlineWheelRemaining')) $('inlineWheelRemaining').textContent = `待抽 ${left} 颗`;
     if ($('inlineSpinOneBtn')) $('inlineSpinOneBtn').disabled = left <= 0 || spinning;
     if ($('inlineSpinAllBtn')) $('inlineSpinAllBtn').disabled = left <= 0 || spinning;
-    if ($('inlineDemoSpinBtn')) $('inlineDemoSpinBtn').disabled = spinning;
+  }
+
+  function getWheelSliceBounds() {
+    const totalWeight = WHEEL_SLICES.reduce((acc, s) => acc + s.weight, 0) || 100;
+    let cursorDeg = 0;
+    return WHEEL_SLICES.map((slice) => {
+      const spanDeg = (slice.weight / totalWeight) * 360;
+      const startDeg = cursorDeg;
+      const endDeg = cursorDeg + spanDeg;
+      const midDeg = (startDeg + endDeg) / 2;
+      cursorDeg = endDeg;
+      return {
+        startDeg,
+        endDeg,
+        midDeg,
+        startRad: -Math.PI / 2 + (startDeg * Math.PI) / 180,
+        endRad: -Math.PI / 2 + (endDeg * Math.PI) / 180,
+        arcRad: (spanDeg * Math.PI) / 180,
+        pct: Math.round((slice.weight / totalWeight) * 100),
+      };
+    });
   }
 
   function drawWheelOnCanvas(canvas) {
@@ -5785,32 +5876,40 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
     const cx = canvas.width / 2;
     const cy = canvas.height / 2;
     const r = cx - 8;
-    const count = WHEEL_SLICES.length;
-    const arc = (Math.PI * 2) / count;
+    const boundsList = getWheelSliceBounds();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
     WHEEL_SLICES.forEach((slice, i) => {
-      const start = -Math.PI / 2 + i * arc;
-      const end = start + arc;
+      const b = boundsList[i];
       ctx.beginPath();
       ctx.moveTo(cx, cy);
-      ctx.arc(cx, cy, r, start, end);
+      ctx.arc(cx, cy, r, b.startRad, b.endRad);
       ctx.closePath();
       ctx.fillStyle = slice.color;
       ctx.fill();
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 3;
+      ctx.lineWidth = slice.weight <= 3 ? 1.5 : 2.5;
       ctx.stroke();
+
+      if (slice.weight <= 3) {
+        return;
+      }
 
       ctx.save();
       ctx.translate(cx, cy);
-      ctx.rotate(start + arc / 2);
+      ctx.rotate(b.startRad + b.arcRad / 2);
       ctx.textAlign = 'right';
       ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 16px "Microsoft YaHei", sans-serif';
-      ctx.fillText(slice.label, r - 18, 6);
-      ctx.font = '12px "Microsoft YaHei", sans-serif';
-      ctx.fillText(slice.tier, r - 18, -12);
+      if (slice.weight <= 5) {
+        ctx.textBaseline = 'middle';
+        ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
+        ctx.fillText(slice.label.replace(/\s+/g, ''), r - 14, 0);
+      } else {
+        ctx.font = 'bold 16px "Microsoft YaHei", sans-serif';
+        ctx.fillText(slice.label, r - 18, 6);
+        ctx.font = '12px "Microsoft YaHei", sans-serif';
+        ctx.fillText(slice.tier, r - 18, -12);
+      }
       ctx.restore();
     });
 
@@ -5898,9 +5997,9 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
     if (!skipSave) await saveRewards();
   }
 
-  function runWheelSpin({ target = 'inline', isDemo = false } = {}) {
+  function runWheelSpin({ target = 'inline' } = {}) {
     if (state.wheelSpinning) return Promise.resolve();
-    if (!isDemo && (state.rewards.unspunPearls || 0) <= 0) return Promise.resolve();
+    if ((state.rewards.unspunPearls || 0) <= 0) return Promise.resolve();
 
     state.wheelSpinning = true;
     updateWheelControls();
@@ -5913,31 +6012,19 @@ Keep newPatterns empty [] unless a brand-new high-frequency error appeared that 
 
     const idx = pickWeightedSliceIndex();
     const slice = WHEEL_SLICES[idx];
-    const sliceDeg = 360 / WHEEL_SLICES.length;
-    const targetOffsetDeg = 360 - (idx * sliceDeg + sliceDeg / 2);
+    const bounds = getWheelSliceBounds()[idx];
+    const targetOffsetDeg = (360 - bounds.midDeg + 360) % 360;
     const angleKey = isInline ? 'inlineWheelAngleDeg' : 'wheelAngleDeg';
     const currentMod = ((state[angleKey] % 360) + 360) % 360;
     const delta = ((targetOffsetDeg - currentMod + 360) % 360) + 360 * 5;
     state[angleKey] += delta;
 
-    if (resultEl) resultEl.textContent = isDemo ? '👀 试转演示中...' : '🎡 幸运指针飞转中...';
+    if (resultEl) resultEl.textContent = '🎡 幸运指针飞转中...';
     if (canvas) canvas.style.transform = `rotate(${state[angleKey]}deg)`;
     playWheelSpinTicks(3100);
 
     return new Promise((resolve) => {
       setTimeout(async () => {
-        if (isDemo) {
-          if (resultEl) {
-            resultEl.textContent = `👀【试转体验·不记分】指针停在【${slice.tier}】${slice.points} 积分！攒到珍珠即可领分～`;
-          }
-          spawnWheelBurst(burstEl, slice.points >= 30);
-          playRewardChime();
-          state.wheelSpinning = false;
-          updateWheelControls();
-          resolve();
-          return;
-        }
-
         await applySpinResult(slice);
         if (resultEl) {
           resultEl.textContent = `🎉 恭喜抽中【${slice.tier}】+${slice.points} 积分！（当前总余额 ${state.rewards.pointsBalance} 分）`;

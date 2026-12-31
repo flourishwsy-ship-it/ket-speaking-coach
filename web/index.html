@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-title" content="KET口语教练" />
   <meta name="theme-color" content="#2563eb" />
   <title>哼哼 KET 口语教练 · 卓越冲刺</title>
-  <link rel="stylesheet" href="/styles.css?v=v187" />
+  <link rel="stylesheet" href="/styles.css?v=v188" />
 </head>
 <body>
   <header class="topbar">
@@ -405,17 +405,30 @@
             <span id="inlineWheelRemaining" class="tag">待抽 0 颗</span>
           </div>
           <div class="inline-wheel-body">
-            <div class="wheel-stage" id="inlineWheelStage">
-              <div class="wheel-pointer">▼</div>
-              <canvas id="inlineLuckyWheelCanvas" width="320" height="320"></canvas>
-              <div id="inlineWheelBurst" class="reward-burst-layer"></div>
+            <div class="wheel-stage-with-odds">
+              <div class="wheel-stage" id="inlineWheelStage">
+                <div class="wheel-pointer">▼</div>
+                <canvas id="inlineLuckyWheelCanvas" width="320" height="320"></canvas>
+                <div id="inlineWheelBurst" class="reward-burst-layer"></div>
+              </div>
+              <div class="wheel-odds-side">
+                <div class="wheel-odds-title">🎯 中奖概率表</div>
+                <div class="wheel-odds-list">
+                  <div class="odds-row"><i style="background:#0284c7"></i><span class="odds-name">保底 · 10 分</span><span class="odds-pct">50%</span></div>
+                  <div class="odds-row"><i style="background:#059669"></i><span class="odds-name">能量 · 15 分</span><span class="odds-pct">25%</span></div>
+                  <div class="odds-row"><i style="background:#7c3aed"></i><span class="odds-name">稀有 · 20 分</span><span class="odds-pct">15%</span></div>
+                  <div class="odds-row"><i style="background:#d97706"></i><span class="odds-name">史诗 · 30 分</span><span class="odds-pct">5%</span></div>
+                  <div class="odds-row"><i style="background:#ec4899"></i><span class="odds-name">超凡 · 40 分</span><span class="odds-pct">3%</span></div>
+                  <div class="odds-row"><i style="background:#dc2626"></i><span class="odds-name">传说 · 50 分</span><span class="odds-pct">2%</span></div>
+                </div>
+                <div class="wheel-odds-note">面积按真实概率绘制，窄色条对应右侧大奖</div>
+              </div>
             </div>
             <div id="inlineWheelResult" class="wheel-result-text">点击下方按钮转动幸运大转盘，保底 10~50 分！</div>
             <div id="inlineWheelHistory" class="wheel-spin-history"></div>
             <div class="wheel-btn-row">
               <button id="inlineSpinOneBtn" type="button" class="btn btn-amber">🎯 消耗 1 颗正式抽奖</button>
               <button id="inlineSpinAllBtn" type="button" class="btn btn-primary">⚡ 全部连抽</button>
-              <button id="inlineDemoSpinBtn" type="button" class="btn btn-outline">👀 试转体验（不记分）</button>
             </div>
           </div>
         </div>
@@ -426,17 +439,6 @@
             <span class="tag">1 颗 = 1 次转盘机会</span>
           </div>
           <div id="rwCharCollection" class="char-collection-grid"></div>
-          <div class="wheel-odds-box" hidden>
-            <div class="wheel-odds-title">🎯 幸运转盘格位与保底概率（100% 正积分不落空）</div>
-            <div class="wheel-odds-grid">
-              <span class="odds-chip"><i style="background:#0284c7"></i>10分 保底 · 68%</span>
-              <span class="odds-chip"><i style="background:#059669"></i>15分 能量 · 20%</span>
-              <span class="odds-chip"><i style="background:#7c3aed"></i>20分 稀有 · 7%</span>
-              <span class="odds-chip"><i style="background:#d97706"></i>30分 史诗 · 3%</span>
-              <span class="odds-chip"><i style="background:#ec4899"></i>40分 超凡 · 1%</span>
-              <span class="odds-chip"><i style="background:#dc2626"></i>50分 传说 · 1%</span>
-            </div>
-          </div>
         </div>
       </div>
 
@@ -485,10 +487,24 @@
         </div>
       </div>
       <div class="modal-body wheel-modal-body">
-        <div class="wheel-stage">
-          <div class="wheel-pointer">▼</div>
-          <canvas id="luckyWheelCanvas" width="320" height="320"></canvas>
-          <div id="modalWheelBurst" class="reward-burst-layer"></div>
+        <div class="wheel-stage-with-odds">
+          <div class="wheel-stage">
+            <div class="wheel-pointer">▼</div>
+            <canvas id="luckyWheelCanvas" width="320" height="320"></canvas>
+            <div id="modalWheelBurst" class="reward-burst-layer"></div>
+          </div>
+          <div class="wheel-odds-side">
+            <div class="wheel-odds-title">🎯 中奖概率表</div>
+            <div class="wheel-odds-list">
+              <div class="odds-row"><i style="background:#0284c7"></i><span class="odds-name">保底 · 10 分</span><span class="odds-pct">50%</span></div>
+              <div class="odds-row"><i style="background:#059669"></i><span class="odds-name">能量 · 15 分</span><span class="odds-pct">25%</span></div>
+              <div class="odds-row"><i style="background:#7c3aed"></i><span class="odds-name">稀有 · 20 分</span><span class="odds-pct">15%</span></div>
+              <div class="odds-row"><i style="background:#d97706"></i><span class="odds-name">史诗 · 30 分</span><span class="odds-pct">5%</span></div>
+              <div class="odds-row"><i style="background:#ec4899"></i><span class="odds-name">超凡 · 40 分</span><span class="odds-pct">3%</span></div>
+              <div class="odds-row"><i style="background:#dc2626"></i><span class="odds-name">传说 · 50 分</span><span class="odds-pct">2%</span></div>
+            </div>
+            <div class="wheel-odds-note">面积按真实概率绘制，窄色条对应右侧大奖</div>
+          </div>
         </div>
         <div id="wheelResultText" class="wheel-result-text">点击下方按钮开始转动幸运转盘，保底 10~50 分！</div>
         <div id="wheelSpinHistory" class="wheel-spin-history"></div>
@@ -496,7 +512,6 @@
       <div class="modal-footer">
         <button id="spinOneBtn" type="button" class="btn btn-amber">🎯 转一次（消耗 1 颗）</button>
         <button id="spinAllBtn" type="button" class="btn btn-primary">⚡ 全部连抽</button>
-        <button id="modalDemoSpinBtn" type="button" class="btn btn-outline">👀 试转体验</button>
         <button id="wheelDoneBtn" type="button" class="btn btn-outline">完成并返回</button>
       </div>
     </div>
@@ -620,6 +635,6 @@
     </div>
   </div>
 
-  <script src="/app.js?v=v187"></script>
+  <script src="/app.js?v=v188"></script>
 </body>
 </html>
