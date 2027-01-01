@@ -2125,6 +2125,10 @@ ${modeBlock}
   }
 
   async function startSession() {
+    if (state.isFinishing) {
+      alert('上一场训练正在上传录音与生成评分，请稍候几秒再开始新训练。');
+      return;
+    }
     const isCloud = Boolean(state.cloudMode || state.config.cloudManagedKey);
     if (!isCloud && !state.config.apiKey) {
       alert('请先点击右上角「⚙️ 设置与模型」填入 Google AI Studio API Key。');
@@ -4077,7 +4081,13 @@ ${modeBlock}
       state.playAnalyser = null;
       state.playAnalyserBuf = null;
     }
-    $('startBtn').classList.remove('hidden');
+    if (state.isFinishing) {
+      $('startBtn').classList.add('hidden');
+      $('startBtn').disabled = true;
+    } else {
+      $('startBtn').classList.remove('hidden');
+      $('startBtn').disabled = false;
+    }
     $('pauseBtn').classList.add('hidden');
     $('muteBtn').classList.add('hidden');
     $('reviewBtn').classList.add('hidden');
@@ -4114,15 +4124,17 @@ ${modeBlock}
       $('autosaveStatus').textContent = '🧪 试验模式：本次不记档';
       return;
     }
-    if (!state.sessionId) return;
+    const targetId = extra.id || state.sessionId;
+    if (!targetId) return;
     try {
-      const payload = buildSessionObject(extra);
-      await apiJson(`/api/autosave?id=${encodeURIComponent(state.sessionId)}`, {
+      const payload = buildSessionObject({ ...extra, id: targetId });
+      await apiJson(`/api/autosave?id=${encodeURIComponent(targetId)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload, null, 2),
       });
-      $('autosaveStatus').textContent = `已实时保存 (${state.transcript.length} 轮)`;
+      const turnCount = Array.isArray(payload.transcript) ? payload.transcript.length : state.transcript.length;
+      $('autosaveStatus').textContent = `已实时保存 (${turnCount} 轮)`;
     } catch (e) {
       $('autosaveStatus').textContent = `自动保存异常：${e.message}`;
     }
@@ -4139,6 +4151,10 @@ ${modeBlock}
     }
     commitPendingTurns();
     const snapSessionId = state.sessionId;
+    const snapStartIso = state.sessionStartIso;
+    const snapElapsedSec = state.elapsedSec;
+    const snapTranscript = state.transcript.slice();
+    const snapLitCues = Array.from(state.litCues);
     const snapMode = state.sessionMode || state.mode;
     const snapTopicId = state.sessionTopicId || (getSelectedTopic()?.id || '');
     const snapCustomNote = state.sessionCustomNote !== undefined ? state.sessionCustomNote : ($('customTopicInput') ? $('customTopicInput').value.trim() : '');
@@ -4155,6 +4171,10 @@ ${modeBlock}
     const scoringChunksCopy = state.scoringUserChunks.slice();
     await flushIdbAudioChunks(snapSessionId);
     state.isFinishing = true;
+    if ($('startBtn')) {
+      $('startBtn').classList.add('hidden');
+      $('startBtn').disabled = true;
+    }
     cleanupRuntime();
 
     try {
@@ -4278,9 +4298,20 @@ ${modeBlock}
         }
       }
 
-      await autosaveSession({ audioFile, mode: snapMode, topicId: snapTopicId, topicTitle: snapTopicTitle, customNote: snapCustomNote });
+      await autosaveSession({
+        id: snapSessionId,
+        startedAt: snapStartIso,
+        durationSec: snapElapsedSec,
+        litCues: snapLitCues,
+        transcript: snapTranscript,
+        audioFile,
+        mode: snapMode,
+        topicId: snapTopicId,
+        topicTitle: snapTopicTitle,
+        customNote: snapCustomNote,
+      });
 
-      const boyLines = state.transcript.filter((m) => m.role === 'boy');
+      const boyLines = snapTranscript.filter((m) => m.role === 'boy');
       if (boyLines.length === 0) {
         scoreSec.innerHTML = '<div class="empty-hint">本场未检测到孩子有效语音转写，已保存空记录。</div>';
         setConnStatus('idle', '已结束');
@@ -4288,10 +4319,17 @@ ${modeBlock}
       }
 
       const scoringAudioBlob = (state.cloudMode && audioFile) ? null : scoringWavBlob;
+      const snapSessionOverride = {
+        id: snapSessionId,
+        mode: snapMode,
+        topicTitle: snapTopicTitle,
+        transcript: snapTranscript,
+        audioFile,
+      };
 
       let evaluation;
       try {
-        evaluation = await runKetExaminerScoring(scoringAudioBlob, null, audioFile);
+        evaluation = await runKetExaminerScoring(scoringAudioBlob, snapSessionOverride, audioFile);
       } catch (e) {
         setConnStatus('error', '评分失败');
         let savedNote = '';
@@ -4355,6 +4393,11 @@ ${modeBlock}
 
       // Save final session JSON & Markdown report
       const finalSession = buildSessionObject({
+        id: snapSessionId,
+        startedAt: snapStartIso,
+        durationSec: snapElapsedSec,
+        litCues: snapLitCues,
+        transcript: snapTranscript,
         audioFile,
         evaluation,
         rewardsSummary,
@@ -4390,6 +4433,10 @@ ${modeBlock}
       stampAndPushCloud();
     } finally {
       state.isFinishing = false;
+      if ($('startBtn')) {
+        $('startBtn').disabled = false;
+        if (!state.isRunning) $('startBtn').classList.remove('hidden');
+      }
     }
   }
 
